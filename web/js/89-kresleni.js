@@ -1,12 +1,12 @@
   // vrstva s vozidly se kreslí ve stejné chvíli jako dlaždice (událost update-viewport), jinak by při posouvání mapy
   // o snímek zaostávala; když se mapa nehýbe, kreslí ji vlastní smyčka
-  let osdT = -1e9, rafLast = performance.now();
+  let osdT = -1e9, rafLast = performance.now(), drawErr = false;
   function frame(now) {
     perf(now - rafLast); rafLast = now;
-    if (performance.now() - osdT > 24) draw(now, false);
+    try { if (performance.now() - osdT > 24) draw(now, false); } catch (err) { if (!drawErr) { drawErr = true; console.error(err); } }   // chyba ve snímku nezastaví smyčku, do konzole jen jednou
     requestAnimationFrame(frame);
   }
-  viewer.addHandler('update-viewport', () => { osdT = performance.now(); draw(osdT, true); });
+  viewer.addHandler('update-viewport', () => { osdT = performance.now(); try { draw(osdT, true); } catch (err) { if (!drawErr) { drawErr = true; console.error(err); } } });   // výjimka v obsluze by OpenSeadragonu zastavila smyčku a mapa by zamrzla
   function draw(now, moving) {
     if (!moving && eco && (skip = !skip)) return;      // úsporně: každý druhý snímek (při posunu mapy každý)
     const dt = Math.min(0.1, Math.max(0, now - last) / 1000); last = now;
@@ -47,6 +47,11 @@
       ctx.closePath(); ctx.stroke();
     }
     drawUlice(sx, ox, oy, cw, ch, dpr);                   // názvy ulic (87-nazvy-ulic.js), pod vozidly a čísly linek
+    // jedoucí spoje MHD jednou za sekundu: pro dopravu i pro lidi na nástupišti (ti jdou i s vypnutou dopravou)
+    if (MHD.on && ($('l-traffic').checked || (PLAT.on && $('l-people').checked))) {
+      const ns = Math.floor(now / 1000);
+      if (ns !== MHD.t) { MHD.t = ns; MHD.act = mhdActive(); updateXings(); if (MHD.follow !== null) mhdFollowText(); }
+    }
     // doprava
     if ($('l-traffic').checked) {
       if (now - tShareT > 5000 || tShareCount !== cars.length || tShareSlow !== (eco || SLOW)) {
@@ -62,7 +67,8 @@
         for (const d of [-6, 6]) {                         // výstražník z obou stran kolejí (když kus silnice pokračuje)
           const sp = d < 0 ? z.s0 + d : z.s1 + d;
           if (sp < 0 || sp > r.L) continue;
-          const o = curbPt(along(r, sp), d < 0 ? 1 : -1, 4), dp = o.d;   // vpravo u okraje vozovky pro auta, která k přejezdu jedou
+          const osa = along(r, sp), o = curbPt(osa, d < 0 ? 1 : -1, 4), dp = o.d;   // vpravo u okraje vozovky pro auta, která k přejezdu jedou
+          o.cx = osa.ix; o.cy = osa.iy;                    // střed vozovky: kam sahá sklopená závora
           if (!vis(o.ix, o.iy) || occluded(o.ix, o.iy, dp) || occluded(o.ix, o.iy - 30, dp)) continue;   // za budovou (pata nebo výstražník) se nekreslí
           if (dp < dc) xFront.push([o, z]); else drawXPost(o, z, sx, ox, oy, now, night);
         }
@@ -88,8 +94,7 @@
         if (q.d <= o.d) nav();
       }
       if (MHD.on) {
-        const ns = Math.floor(now / 1000);
-        if (ns !== MHD.t) { MHD.t = ns; MHD.act = mhdActive(); updateXings(); if (MHD.follow !== null) mhdFollowText(); }
+        const ns = MHD.t;
         MHD.drawn = [];
         if (MHD.follow !== null) {
           const a = MHD.act.find((q) => q[0] === MHD.follow);
@@ -134,7 +139,7 @@
     if ($('l-people').checked && PEOPLE.length) {
       const hpx = Math.abs(toImg(0, 0, 1)[1] - toImg(0, 0, 0)[1]), u = hpx * 0.1 * sx;   // velikost bodu postavy na obrazovce
       if (u >= 0.3) {
-        if (now - (window.__pHT || 0) > 30000) { window.__pHT = now; window.__pH = +new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', hour: 'numeric', hourCycle: 'h23' }).format(new Date()); }
+        if (!window.__pHT || now - window.__pHT > 30000) { window.__pHT = now; window.__pH = +new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', hour: 'numeric', hourCycle: 'h23' }).format(new Date()); }
         let share = $('realTime').checked ? PEOPLE_SHARE[window.__pH] : 1 - 0.85 * night;
         if (state.weather === 'rain') share *= 0.45; else if (state.weather === 'snow') share *= 0.75;
         if (eco || SLOW) share *= 0.5;

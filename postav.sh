@@ -7,12 +7,10 @@ set -e
 cd "$(dirname "$0")"
 if [ -f .venv/bin/activate ]; then . .venv/bin/activate; else . .venv/Scripts/activate; fi   # Windows: Scripts
 export PYTHONUTF8=1   # Windows: soubory a výpisy v UTF-8 (jinak padá na češtině)
-CH=$(python -c "import geo; print(' '.join(f'{i},{j}' for i, j in sorted(geo.CHUNKS)))")
-dir() { if [ "$1" = "0,0" ]; then echo data; else echo data_c$(echo $1 | tr ',' '_'); fi; }
 
 if [ "$1" != render ]; then
   python fetch_data.py --vse                                  # Overture (OSM) + terén, místa, části obce
-  [ -f assets/dmp_vysky.json ] || { python dmp_fetch.py && python dmp_vysky.py; }          # výšky budov z laseru ČÚZK
+  [ -f assets/dmp_vysky.json ] || { python dmp_fetch.py && python dmp_vysky.py; }          # výšky budov ČÚZK: povrch DMP OK minus terén DMR 5G
   [ -f build/les_maska.png ] || python nastroje/les.py                                     # les podle ortofota
   [ -f assets/zabaged.json ] || { python nastroje/zabaged.py && python nastroje/pole.py && python nastroje/pole_cesty.py; } # pole a louky, pole podle cest a ortofota
   [ -f assets/hriste.json ] || python nastroje/hriste.py || true                          # dětská a workoutová hřiště z OSM
@@ -24,7 +22,7 @@ mkdir -p site/tiles
 for s in summer autumn winter spring; do node render.mjs mpp=0.2 dir=build season=$s alpha=1 stromy=site/stromy > /dev/null; done   # kresby stromů: auta se schovají přesně za ně (vždy 0,2 m/px jako animace prohlížeče, i u detailního rozlišení)
 python preview.py
 python overlay.py
-python mhd.py || true                                         # jízdní řády jen když je v mesto.json mhd.gtfs
+python mhd.py || { echo "CHYBA: MHD (mhd.py, viz výpis výše); bez MHD smaž mhd.gtfs z mesto.json"; exit 1; }   # jízdní řády jen když je v mesto.json mhd.gtfs
 python set_status.py hotovo
 python build_html.py
 echo "Hotovo. Náhled: npm run nahled  a otevři http://localhost:8000"

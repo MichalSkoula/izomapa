@@ -25,7 +25,8 @@ PY
 echo "čtverce s výzdobou: ${PLAN:-žádné}"
 KEEP=""
 for c in $PLAN; do
-  python prep.py $(dir $c) $c > /dev/null 2>&1 && echo "scéna $c"
+  OUT=$(python prep.py $(dir $c) $c 2>&1) || { printf '%s\n' "$OUT" >&2; echo "CHYBA: scéna $c (prep.py), vánoční vrstva se nekreslí" >&2; exit 1; }   # chyba scény = konec, ne render ze staré scény
+  echo "scéna $c"
   ./render_chunk.sh $c xmas_winter xmas_autumn
   D=$( [ "$c" = "0,0" ] && echo build || echo build/c$(echo $c | tr ',' '_') )
   OK=""; for x in xmas_winter xmas_autumn; do ls $D/tiles_$x/*.png > /dev/null 2>&1 && OK="$OK $x"; done      # bez dlaždic (nic ve čtverci) = bez vrstvy
@@ -34,8 +35,8 @@ for c in $PLAN; do
   KEEP="$KEEP $c"
 done
 # z tiles.json pryč vrstvy čtverců, kde už výzdoba není
-[ -f site/tiles.json ] && python - $KEEP <<'PY'
-import json, sys
+if [ -f site/tiles.json ]; then python - $KEEP <<'PY'      # if, ne &&: chyba pythonu skript zastaví (set -e)
+import json, os, sys
 keep = set(sys.argv[1:])
 t = json.load(open('site/tiles.json'))
 def clean(d, key):
@@ -43,7 +44,8 @@ def clean(d, key):
         if v in d and key not in keep: del d[v]; print('odstraněno', key, v)
 clean(t, '0,0')
 for ch in t.get('chunks', {}).values(): clean(ch, f"{ch['chunk'][0]},{ch['chunk'][1]}")
-json.dump(t, open('site/tiles.json', 'w'))
+json.dump(t, open('site/tiles.json.tmp', 'w')); os.replace('site/tiles.json.tmp', 'site/tiles.json')   # atomicky jako dzi.py: Ctrl-C nenechá rozbitý soubor
 PY
+fi
 python build_html.py > /dev/null
 echo "Hotovo."

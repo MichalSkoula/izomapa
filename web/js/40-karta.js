@@ -14,15 +14,20 @@
       btn.textContent = linkText || `Přejít na mapu ${title} ↗`;
       links.append(btn);
     }
-    const a = document.createElement('a'); a.target = '_blank'; a.rel = 'noopener';
-    a.href = `https://mapy.cz/zakladni?x=${lon.toFixed(6)}&y=${lat.toFixed(6)}&z=19&source=coor&id=${lon.toFixed(6)}%2C${lat.toFixed(6)}`;
-    a.textContent = 'Ukázat ve skutečnosti (Mapy.cz)';
-    const s = document.createElement('a'); s.target = '_blank'; s.rel = 'noopener';
-    s.href = `https://mapy.cz/letecka?x=${lon.toFixed(6)}&y=${lat.toFixed(6)}&z=19`; s.textContent = 'Letecký snímek';
-    links.append(a, s);
+    const geo = Number.isFinite(lon) && Number.isFinite(lat);   // soused nebo místo bez souřadnic: bez odkazů na Mapy.cz a bez hlášení
+    if (geo) {
+      const a = document.createElement('a'); a.target = '_blank'; a.rel = 'noopener';
+      a.href = `https://mapy.cz/zakladni?x=${lon.toFixed(6)}&y=${lat.toFixed(6)}&z=19&source=coor&id=${lon.toFixed(6)}%2C${lat.toFixed(6)}`;
+      a.textContent = 'Ukázat ve skutečnosti (Mapy.cz)';
+      const s = document.createElement('a'); s.target = '_blank'; s.rel = 'noopener';
+      s.href = `https://mapy.cz/letecka?x=${lon.toFixed(6)}&y=${lat.toFixed(6)}&z=19`; s.textContent = 'Letecký snímek';
+      links.append(a, s);
+    }
     $('card').style.transform = '';
     $('card').hidden = false;
-    setReport(`pt:${lat.toFixed(5)},${lon.toFixed(5)}`, title, lon, lat);     // výchozí cíl hlášení = místo, budova ho přepíše
+    $('report').hidden = !HLASENI || !geo;
+    if (geo) setReport(`pt:${lat.toFixed(5)},${lon.toFixed(5)}`, title, lon, lat);     // výchozí cíl hlášení = místo, budova ho přepíše
+    else repTarget = null;
   }
   // hlášení nepřesností: jen když je zapnuté v mesto.json ("hlaseni": true) a běží server z hlaseni/
   const HLASENI = {{HLASENI}};
@@ -91,7 +96,8 @@
   // mobil: kartu jde stáhnout prstem dolů
   { let y0 = null;
     const card = $('card');
-    card.addEventListener('pointerdown', (e) => { if (isMobile() && (e.target === $('grab') || card.scrollTop === 0)) { y0 = e.clientY; } });
+    // z pole hlášení, odkazů a tlačítek ne: tah prstem v textu by kartu zavřel a smazal rozepsané hlášení
+    card.addEventListener('pointerdown', (e) => { if (isMobile() && !e.target.closest('textarea, input, select, a, button, summary') && (e.target === $('grab') || card.scrollTop === 0)) { y0 = e.clientY; } });
     card.addEventListener('pointermove', (e) => { if (y0 !== null) { const d = Math.max(0, e.clientY - y0); card.style.transform = `translateY(${d}px)`; } });
     const end = (e) => { if (y0 === null) return; const d = e.clientY - y0; y0 = null; if (d > 70) closeCard(); else card.style.transform = ''; };
     card.addEventListener('pointerup', end); card.addEventListener('pointercancel', end);
