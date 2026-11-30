@@ -160,19 +160,25 @@ def _laser(geo):
     import laspy
     from pyproj import Transformer
     from scipy.interpolate import LinearNDInterpolator
+    from scipy.spatial import cKDTree
     fs = sorted(glob.glob('build/dmp/*.laz'))
     if not fs: return None
     Tr = Transformer.from_crs(5514, 4326, always_xy=True)
-    G, V = [], []
+    # terén po listech: jedna triangulace přes body země celé mapy (desítky milionů bodů) trvá u velké mapy hodiny
+    # a bere přes 7 GB paměti; kde lineární prolnutí listu nedosáhne (kraj listu), vezme se nejbližší bod země
+    G, out = [], []
     for f in fs:
         l = laspy.read(f); c = np.asarray(l.classification)
         x, y = geo.to_local(*Tr.transform(np.asarray(l.x), np.asarray(l.y))); z = np.asarray(l.z)
-        G.append(np.c_[x[c == 2], y[c == 2], z[c == 2]])
-        V.append(np.c_[x[c == 5], y[c == 5], z[c == 5]])
-    G = np.concatenate(G); V = np.concatenate(V)
-    zg = LinearNDInterpolator(G[:, :2], G[:, 2])(V[:, :2])
-    ok = np.isfinite(zg)
-    return np.c_[V[ok, :2], np.maximum(V[ok, 2] - zg[ok], 0)], G[:, :2]
+        g = np.c_[x[c == 2], y[c == 2], z[c == 2]]; v = np.c_[x[c == 5], y[c == 5], z[c == 5]]
+        G.append(g[:, :2])
+        if len(v) == 0 or len(g) < 3: continue
+        zg = LinearNDInterpolator(g[:, :2], g[:, 2])(v[:, :2])
+        bez = ~np.isfinite(zg)
+        if bez.any(): zg[bez] = g[cKDTree(g[:, :2]).query(v[bez, :2])[1], 2]
+        out.append(np.c_[v[:, :2], np.maximum(v[:, 2] - zg, 0)])
+    if not out: return None
+    return np.concatenate(out), np.concatenate(G)
 
 
 def jehlicnan_laser(con, veg, zem):
