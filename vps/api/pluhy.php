@@ -11,15 +11,21 @@ header('Cache-Control: public, max-age=5');
 
 function cached($path, $ttl) {
   $f = sys_get_temp_dir() . '/izomapa_pluhy_' . md5($path) . '.json';
-  if (is_file($f) && time() - filemtime($f) < $ttl) return json_decode(file_get_contents($f), true);
-  $ctx = stream_context_create(['http' => ['timeout' => 6, 'header' => "User-Agent: izomapa (mapa sypacu)\r\n"]]);
+  $last = function () use ($f) { return is_file($f) ? json_decode(file_get_contents($f), true) : null; };
+  if (is_file($f) && time() - filemtime($f) < $ttl) return $last();
+  // výpadek ŘSD se pamatuje 30 s, ať každý dotaz nečeká 6 s na timeout (vrací se poslední známá data)
+  if (is_file($f . '.vypadek') && time() - filemtime($f . '.vypadek') < 30) return $last();
+  $ctx = stream_context_create(['http' => ['timeout' => 6, 'header' => "User-Agent: izomapa-pluhy/1.0\r\n"]]);
   $txt = @file_get_contents(API . $path, false, $ctx);
-  if ($txt === false) return is_file($f) ? json_decode(file_get_contents($f), true) : null;   // výpadek: poslední známá data
-  $d = json_decode($txt, true);
-  if ($d === null) return null;
+  $d = $txt === false ? null : json_decode($txt, true);
+  if (!is_array($d)) { @touch($f . '.vypadek'); return $last(); }
   @file_put_contents($f . '.tmp', $txt); @rename($f . '.tmp', $f);
   return $d;
 }
+
+// neúplný záznam přeskočit, ať neshodí celou odpověď
+$ok = function ($f) { return is_array($f) && !empty($f['properties']) && is_array($f['properties']) && !empty($f['geometry'])
+  && isset($f['geometry']['coordinates']) && is_array($f['geometry']['coordinates']); };
 
 $q = [];
 foreach (['lamin', 'lamax', 'lomin', 'lomax'] as $k) $q[$k] = isset($_GET[$k]) && is_numeric($_GET[$k]) ? (float) $_GET[$k] : NAN;
@@ -35,20 +41,22 @@ $O = cached('GetGEOJSONWholeOld/2/0/0/0/0', 60);
 
 $pts = [];
 foreach (($P['features'] ?? []) as $f) {
-  if (empty($f['geometry']) || !$in($f['geometry']['coordinates'])) continue;
+  if (!$ok($f) || !$in($f['geometry']['coordinates'])) continue;
   $p = $f['properties'];
   $pts[] = ['id' => $p['name'] ?? null, 'lon' => $f['geometry']['coordinates'][0], 'lat' => $f['geometry']['coordinates'][1],
             't' => $p['time'] ?? null, 'v' => $p['speed'] ?? null, 'z' => $p['control'] ?? null, 's' => $p['roadType'] ?? null];
 }
 $trasy = [];
 foreach (array_merge($L['features'] ?? [], $O['features'] ?? []) as $f) {
+  if (!$ok($f)) continue;
   $nm = $f['properties']['name'] ?? null;
-  if (!isset(AGE[$nm]) || empty($f['geometry'])) continue;
+  if (!is_string($nm) || !isset(AGE[$nm])) continue;
   $a = AGE[$nm]; $z = $f['properties']['control'] ?? null; $s = $f['properties']['roadType'] ?? null;
   $lines = $f['geometry']['type'] === 'LineString' ? [$f['geometry']['coordinates']] : $f['geometry']['coordinates'];
   foreach ($lines as $l) {
     $run = []; $n = count($l);
     for ($i = 0; $i < $n; $i++) {                 // jen části uvnitř výřezu (s jedním bodem přesahu kvůli okraji)
+      if (!is_array($l[$i]) || count($l[$i]) < 2) continue;
       if ($in($l[$i]) || ($i + 1 < $n && $in($l[$i + 1])) || ($i > 0 && $in($l[$i - 1]))) $run[] = [round($l[$i][0], 6), round($l[$i][1], 6)];
       elseif ($run) { if (count($run) > 1) $trasy[] = ['a' => $a, 'z' => $z, 's' => $s, 'l' => $run]; $run = []; }
     }
