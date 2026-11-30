@@ -1512,12 +1512,13 @@ for d in DOMS:
         binfo.append({'id': bid, 'oid': d['name'], 'name': d['name'], 'cls': sp.get('cls', 'dominanta'),
                       'floors': None, 'h': round(float(th_), 1), 'roof': 'cone', 'addr': [], 'lon': round(float(d['lon']), 6), 'lat': round(float(d['lat']), 6),
                       'ring': ring, 'top': round(g + th_, 2), 'base': round(g - 0.6, 2)})
-# komíny a chladicí věže z OSM (nastroje/kominy.py), vzhled jednotlivých v assets/upresneni.json: "kominy": [{"lat", "lon", "wc", "pr"}]
+# komíny a chladicí věže z OSM (nastroje/kominy.py), vzhled jednotlivých v assets/upresneni.json: "kominy": [{"lat", "lon", "wc", "pr", "skryt"}]
 for k_ in (json.load(open('assets/kominy.json', encoding='utf-8')) if os.path.exists('assets/kominy.json') else []):
     x, y = to_local(k_['lon'], k_['lat'])
     if not EXT_P.contains(Point(x, y)): continue
     own = AREA.contains(Point(x, y)); g = float(ground(x, y)); h_ = float(k_['h'])
     vz = next((q for q in UP.get('kominy', []) if math.dist((x, y), to_local(q['lon'], q['lat'])) < 20), {})
+    if vz.get('skryt'): continue                         # např. vysílač, který kreslí vlastní model dominanty
     vez = k_['k'] == 'vez'; dr = {'vez': 'v', 'stozar': 'm', 'nadrz': 't', 'rozhledna': 'r'}.get(k_['k'], 'c')
     rp = k_.get('r') or {'v': 10.0, 'm': 2.5, 't': 5.0, 'r': 3.2, 'c': max(2.5, h_ * 0.045)}[dr]
     wc = list(vz.get('wc', {'v': [176, 172, 160], 'm': [150, 152, 156], 't': [186, 184, 176], 'r': [176, 112, 62]}.get(dr, [168, 162, 150])))
