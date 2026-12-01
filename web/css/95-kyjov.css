@@ -3,3 +3,13 @@
 .about ul { margin: 6px 0 0; padding-left: 16px; font-size: .8rem; line-height: 1.45; color: var(--muted); }
 .about li { margin: 3px 0; }
 .about .app-btn { margin-top: 8px; }
+/* panel až nad minimapu (výšku minimapy dosadí web/js/95-kyjov.js), sekce Nastavení, vrstvy po jedné na řádek */
+.panel { max-height: calc(100% - 16px - var(--minimapa-h, 206px) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+details.nastaveni .nastaveni-obsah { display: grid; gap: 12px; margin-top: 10px; }
+.layers { grid-template-columns: 1fr; }
+@media (max-width: 640px) {
+  .panel { max-height: calc(100% - 100px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-height: 500px) {
+  .panel { max-height: calc(100% - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+}

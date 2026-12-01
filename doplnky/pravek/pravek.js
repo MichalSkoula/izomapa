@@ -65,9 +65,8 @@
       box.className = 'pravek';
       const dnes = Math.floor(D.dno);
       const fmt = (v) => `${Math.round(v)} m n. m.`;
-      box.innerHTML = `<summary>Pravěk</summary>
-        <label class="label" for="pravekH">Hladina vody</label>
-        <input id="pravekH" type="range" min="${dnes}" max="${Math.ceil(D.max)}" step="1" value="${dnes}">
+      box.innerHTML = `<summary>Hladina vody</summary>
+        <input id="pravekH" type="range" aria-label="Hladina vody" min="${dnes}" max="${Math.ceil(D.max)}" step="1" value="${dnes}">
         <div class="chips4 pravek-body"></div>
         <p class="pravek-stav"></p>
         <p class="pravek-popis"></p>`;
