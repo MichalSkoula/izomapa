@@ -43,6 +43,13 @@
       '...dDd...',
       '....D....',
       'RRRRRRRRR'],
+    zralok: [
+      '....d..',
+      '...dD..',
+      '..dDD..',
+      '.dDDD..',
+      'dDDDDd.',
+      'RRRRRRR'],
     ryba: [
       '.S....',
       'SSSSK.',
@@ -87,6 +94,7 @@
   const DRUHY = {
     delfin: { delka: 2.5, v: 5, hloubka: 6, hustota: 0.8, skupina: [3, 6], cyklus: [1.1, 1.6], skok: 1 },
     velryba: { delka: 9, v: 1.6, hloubka: 15, hustota: 0.25, skupina: [1, 2], cyklus: [9, 22] },
+    zralok: { delka: 1.2, v: 3, hloubka: 8, hustota: 0.15, skupina: [1, 1], cyklus: [14, 6] },   // jen hřbetní ploutev nad hladinou
     ryba: { delka: 0.9, v: 0, hloubka: 1.5, hustota: 6, skupina: [1, 1], cyklus: [0.7, 9], skok: 1 },
     plesiosaurus: { delka: 7, v: 2.2, hloubka: 10, hustota: 0.2, skupina: [1, 1], cyklus: [14, 12] },
     nessie: { delka: 12, v: 0.8, hloubka: 25, hustota: 0, skupina: [1, 1], cyklus: [30, 90] },

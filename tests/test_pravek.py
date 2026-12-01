@@ -66,7 +66,7 @@ class UkazkaTest(unittest.TestCase):
         self.assertTrue(d['hladiny'] and all('vyska' in h and h.get('nazev') for h in d['hladiny']))
         self.assertTrue(d.get('popis'))
         for h in d['hladiny']:
-            self.assertTrue(set(h.get('zvirata', [])) <= {'ryba', 'delfin', 'velryba'})
+            self.assertTrue(set(h.get('zvirata', [])) <= {'ryba', 'delfin', 'velryba', 'zralok'})
 
 
 if __name__ == '__main__':
