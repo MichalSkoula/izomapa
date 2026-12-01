@@ -1,7 +1,7 @@
 // Doplněk „Hic sunt dracones“: v prázdnu za okrajem mapy (kde data končí) plavou pixeloví mořští hadi jako příšery
 // na starých mapách v místech, kde kartografové nevěděli, co tam je. K tomu nápis ve stylu staré mapy.
 // Hadi žijí ve světě (metry) za středy stran mapy, 3,5–5 km od okraje, a kreslí se jen tam, kde se nepromítnou přes mapu
-// (mimo obálku obrysu mapy včetně kopců a řezu zeminou). Přepínač „Mořští hadi“ ve Vrstvách (doplněk si ho přidá sám).
+// (mimo obálku obrysu mapy včetně kopců a řezu zeminou). Přepínač „Mořští hadi“ ve Vrstvách (doplněk si ho přidá sám, výchozí vypnutý).
 (() => {
   const ID = 'draci';
   const Izomapa = window.Izomapa;
@@ -46,7 +46,7 @@
       if (!cam || !(cam.grounds || []).length) return;
       if (!document.getElementById('l-draci')) {             // vlastní přepínač ve Vrstvách, před „Zvýraznit budovy“
         const lab = document.createElement('label'), pred = document.getElementById('l-hover')?.closest('label');
-        lab.innerHTML = '<input type="checkbox" id="l-draci" checked> Mořští hadi';
+        lab.innerHTML = '<input type="checkbox" id="l-draci"> Mořští hadi';   // výchozí vypnuto
         if (pred) pred.before(lab); else document.querySelector('.layers')?.append(lab);
       }
       // rozsah mapy (m) a výšky terénu: obálka obrysu mapy na obrazovce (rohy od dna řezu po nejvyšší kopec)
