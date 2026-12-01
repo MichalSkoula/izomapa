@@ -4,3 +4,4 @@ details.pravek .pravek-body .px-btn { font-size: .72rem; padding-left: 2px; padd
 details.pravek .pravek-stav { margin: 8px 0 4px; font-size: .85rem; }
 details.pravek .pravek-popis { margin: 4px 0 0; font-size: .75rem; opacity: .75; }
 details.pravek input[type="range"] { margin-top: 10px; }
+details.pravek .pravek-zvirata { margin: 4px 0; }

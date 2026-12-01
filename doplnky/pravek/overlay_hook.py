@@ -71,7 +71,8 @@ def build_overlay(ctx: dict[str, Any]) -> dict[str, Any] | bool:
     (cil / jm).write_bytes(data)
     import numpy as np
     hl = sorted(({'vyska': float(h['vyska']), 'nazev': str(h.get('nazev', '')), 'doba': str(h.get('doba', '')),
-                  'text': str(h.get('text', ''))} for h in raw['hladiny']), key=lambda h: h['vyska'])
+                  'text': str(h.get('text', '')), 'zvirata': [str(z) for z in h.get('zvirata', [])]} for h in raw['hladiny']),
+                key=lambda h: h['vyska'])
     dno = float(np.nanmin(vysky)) + geo.HREF
     return {'teren': f'doplnky/{ctx["plugin_id"]}/{jm}', 'x0': x0, 'y1': y1, 'krok': KROK, 'w': int(vysky.shape[1]),
             'h': int(vysky.shape[0]), 'posun': POSUN, 'mer': MER, 'href': geo.HREF, 'dno': round(dno, 1),

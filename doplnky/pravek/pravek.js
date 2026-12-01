@@ -46,7 +46,7 @@
       vec3 c = mix(vec3(0.42, 0.72, 0.78), vec3(0.11, 0.33, 0.52), s);
       if (d < 1.2) c = vec3(0.86, 0.93, 0.92);                // příboj u břehu
       else if (d < 2.5 && b < 0.5) c = mix(c, vec3(0.86, 0.93, 0.92), 0.5);
-      else if (d > 4.0 && hash(q) > 0.985) c = mix(c, vec3(0.9, 0.96, 1.0), 0.45);   // odlesky na vlnách
+      else if (d > 8.0 && hash(q) > 0.994) c = mix(c, vec3(0.9, 0.96, 1.0), 0.45);   // odlesky na vlnách
       float a = mix(0.7, 0.94, min(1.0, s * 1.8));
       c *= 1.0 - 0.6 * N;
       o = vec4(c * a, a);
@@ -69,6 +69,11 @@
         <input id="pravekH" type="range" aria-label="Hladina vody" min="${dnes}" max="${Math.ceil(D.max)}" step="1" value="${dnes}">
         <div class="chips4 pravek-body"></div>
         <p class="pravek-stav"></p>
+        <div class="layers pravek-zvirata" hidden>
+          <label><input type="checkbox" id="pzDoba" checked> Zvířata té doby</label>
+          <label title="Plesiosauři nebyli dinosauři, ale mořští plazi, a vyhynuli před 66 miliony let. Tady jsou pro radost."><input type="checkbox" id="pzDino"> Dinosauři</label>
+          <label title="Výmysl. Ale kdo ví…"><input type="checkbox" id="pzNessie"> Kyjovská Nessie</label>
+        </div>
         <p class="pravek-popis"></p>`;
       document.querySelector('details.vrstvy')?.before(box);
       const rng = box.querySelector('#pravekH'), stav = box.querySelector('.pravek-stav'), body = box.querySelector('.pravek-body');
@@ -82,7 +87,19 @@
       }
       if (!gl) { rng.disabled = true; stav.textContent = 'Tenhle prohlížeč neumí WebGL 2, voda se nezobrazí.'; return; }
 
-      let hl = dnes, tex = null, nacita = false, last = null;
+      let hl = dnes, tex = null, nacita = false, last = null, V = null, zv = null;
+      const zvBox = box.querySelector('.pravek-zvirata');
+      // zvířata: druhy té doby podle nejbližší nižší hladiny z dat, k tomu podle zaškrtnutí plesiosauři a Nessie
+      function zvirata() {
+        zvBox.hidden = hl <= dnes;
+        if (!V || !window.PravekZvirata) return;
+        if (!zv) zv = window.PravekZvirata(api, V, D);
+        const s = D.hladiny.filter((q) => q.vyska <= hl + 0.5).pop();
+        const druhy = [...(box.querySelector('#pzDoba').checked && s ? s.zvirata || [] : []),
+          ...(box.querySelector('#pzDino').checked ? ['plesiosaurus'] : []), ...(box.querySelector('#pzNessie').checked ? ['nessie'] : [])];
+        zv.nastav(hl - D.href, druhy);
+      }
+      zvBox.addEventListener('change', zvirata);
       function zmena() {
         hl = +rng.value;
         const s = D.hladiny.find((q) => Math.abs(q.vyska - hl) < 0.5);
@@ -91,6 +108,7 @@
           : s ? `${fmt(hl)}: ${s.nazev}${s.doba ? `, ${s.doba}` : ''}. ${s.text || ''}` : `${fmt(hl)}`;
         last = null;
         if (hl > dnes && !tex && !nacita) nacti();
+        zvirata();
       }
       rng.addEventListener('input', zmena);
       zmena();
@@ -103,6 +121,18 @@
           gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
           tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, im);
+          // výšky i pro zvířata (plavou jen v dost hluboké vodě, za ostrovem se schovají): mřížka v Float32Array, NaN mimo mapu
+          const c = document.createElement('canvas'); c.width = D.w; c.height = D.h;
+          const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
+          const px = g.getImageData(0, 0, D.w, D.h).data, H = new Float32Array(D.w * D.h);
+          for (let i = 0; i < H.length; i++) H[i] = px[i * 4 + 2] > 127 ? (px[i * 4] * 256 + px[i * 4 + 1]) / D.mer - D.posun : NaN;
+          V = (x, y) => {                                     // výška nad HREF v bodě (bilineárně), NaN mimo mřížku
+            const fx = (x - D.x0) / D.krok, fy = (D.y1 - y) / D.krok, c0 = Math.floor(fx), r0 = Math.floor(fy);
+            if (c0 < 0 || r0 < 0 || c0 >= D.w - 1 || r0 >= D.h - 1) return NaN;
+            const tx = fx - c0, ty = fy - r0, i = r0 * D.w + c0;
+            return H[i] * (1 - tx) * (1 - ty) + H[i + 1] * tx * (1 - ty) + H[i + D.w] * (1 - tx) * ty + H[i + D.w + 1] * tx * ty;
+          };
+          zvirata();
           for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
           last = null;
         };
@@ -166,7 +196,8 @@
           kresli(view); last = { sx, ox, oy, cw, ch, dpr, n };
         }
         if (rect) { const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = false; ctx.drawImage(gl.canvas, ...rect); ctx.imageSmoothingEnabled = sm; }
-      }, { layer: 'world' });
+        if (zv) zv.kresli(ctx, view);
+      }, { layer: 'world', priority: -10 });   // po ostatních doplňcích ve světě: voda zakryje i stopy na polích a trasy
     },
     onDestroy() { if (unsub) unsub(); unsub = null; },
   });
