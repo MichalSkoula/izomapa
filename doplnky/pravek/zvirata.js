@@ -141,16 +141,17 @@
       ctx.save(); ctx.imageSmoothingEnabled = false; ctx.globalAlpha = 1 - 0.5 * (view.night || 0);
       for (const a of zvirata) {
         const S = a.S;
-        if (S.v) {                                            // plavání: když vpředu chybí hloubka, otočí se
+        if (S.v) {                                            // plavání: když vpředu chybí hloubka (nebo mapa), otočí se
           const nx = a.x + Math.cos(a.smer) * S.v * ds, ny = a.y + Math.sin(a.smer) * S.v * ds;
-          if (hloubka(nx + Math.cos(a.smer) * 20, ny + Math.sin(a.smer) * 20) < S.hloubka * 0.6) a.smer += Math.PI * (0.6 + Math.random() * 0.8);
+          if (!(hloubka(nx + Math.cos(a.smer) * 20, ny + Math.sin(a.smer) * 20) >= S.hloubka * 0.6)) a.smer += Math.PI * (0.6 + Math.random() * 0.8);
           else { a.x = nx; a.y = ny; a.smer += (Math.random() - 0.5) * 0.02; }
         }
         const per = S.cyklus[0] + S.cyklus[1], f = (t + a.faze * per) % per;
         if (f > S.cyklus[0]) continue;                        // pod vodou
         const q = api.toImg(a.x, a.y, L), X0 = ox + q[0] * sx, Y0 = oy + q[1] * sx;
         if (X0 < -80 || Y0 < -80 || X0 > cw + 80 || Y0 > ch + 80) continue;
-        if (t - a.tz > 1) { a.zak = zakryto(a.x, a.y); a.tz = t; }
+        if (sx < 0.12 && a.druh === 'ryba') continue;          // ryby jen zblízka
+        if (t - a.tz > 1) { a.zak = zakryto(a.x, a.y); a.tz = t + Math.random() * 0.5; }   // rozložené v čase, ne všechna v jednom snímku
         if (a.zak) continue;
         let k = 'velryba';
         if (a.druh === 'delfin') k = f / S.cyklus[0] > 0.25 && f / S.cyklus[0] < 0.75 ? 'delfin_skok' : 'delfin';
@@ -159,7 +160,6 @@
         const im = obr[k][Math.cos(a.smer) - Math.sin(a.smer) < 0 ? 1 : 0];   // na obrazovce doleva = ve světě k západu a severu
         // pixel spritu: zvíře 2,5× větší než skutečně (jako auta a lidé v mapě, jinak by zanikla), nejméně 2 px (zdálky 1 px)
         const p = Math.max(sx < 0.05 ? 1 : 2, Math.round(ZVETSENI * S.delka / 0.2 / SP[a.druh === 'velryba' ? 'velryba' : a.druh === 'delfin' ? 'delfin' : a.druh][0].length * sx));
-        if (sx < 0.12 && a.druh === 'ryba') continue;
         let vy = 0;
         if (S.skok) vy = -Math.sin(Math.PI * f / S.cyklus[0]) * (a.druh === 'ryba' ? 3 : 2) * p;
         ctx.drawImage(im, Math.round(X0 - im.width * p / 2), Math.round(Y0 - im.height * p + p + vy), im.width * p, im.height * p);

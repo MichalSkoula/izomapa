@@ -14,11 +14,18 @@ KROK = 20.0         # m, krok výškové mřížky (scény mají 5 m; jemnějš�
 POSUN, MER = 500.0, 20.0    # výška v PNG: (h + POSUN) * MER, tj. po 5 cm v rozsahu -500 až +2 776 m od HREF
 
 
+def krok(half: float, chci: float = KROK) -> float:
+    """krok mřížky blízko `chci`, kterým jde strana čtverce (2·half) beze zbytku, ať čtverce sedí v mřížce bez posunu"""
+    return 2 * half / max(1, round(2 * half / chci))
+
+
 def mrizka(sceny: list, half: float, krok: float = KROK):
     """[(střed x, střed y, scéna)] -> (pole výšek nad HREF, NaN mimo mapu), x levého a y horního okraje.
     Scéna má `n` × `n` výšek po `step` m od severozápadního rohu čtverce (-half, +half)."""
     import numpy as np
     k = int(round(krok / sceny[0][2]['step']))
+    if abs(k * sceny[0][2]['step'] - krok) > 1e-6 or abs(2 * half / krok - round(2 * half / krok)) > 1e-6:
+        raise ValueError(f'krok {krok} m musí být násobkem kroku scény a dělit stranu čtverce {2 * half} m')
     na = int(round(2 * half / krok))                    # políček mřížky na čtverec; sousední čtverce sdílejí krajní řadu
     xs = [cx for cx, _, _ in sceny]; ys = [cy for _, cy, _ in sceny]
     x0, y1 = min(xs) - half, max(ys) + half
@@ -60,7 +67,18 @@ def build_overlay(ctx: dict[str, Any]) -> dict[str, Any] | bool:
             sceny.append((*geo.chunk_center(c), {k: s[k] for k in ('n', 'step', 'heights')}))
     if not sceny:
         return False
-    vysky, x0, y1 = mrizka(sceny, geo.HALF)
+    hladiny = []
+    for h in raw['hladiny']:
+        if not isinstance(h, dict) or not isinstance(h.get('vyska'), (int, float)):
+            print('pravek: hladina bez číselné "vyska" vynechána:', h)
+            continue
+        zv = h.get('zvirata', [])
+        hladiny.append({'vyska': float(h['vyska']), 'nazev': str(h.get('nazev', '')), 'doba': str(h.get('doba', '')),
+                        'text': str(h.get('text', '')), 'zvirata': [zv] if isinstance(zv, str) else [str(z) for z in zv]})
+    if not hladiny:
+        return False
+    hladiny.sort(key=lambda h: h['vyska'])
+    vysky, x0, y1 = mrizka(sceny, geo.HALF, krok(geo.HALF))
     data = png(vysky)
     jm = f'teren_{hashlib.md5(data).hexdigest()[:8]}.png'
     cil = Path(ctx['site_dir'], 'doplnky', ctx['plugin_id'])
@@ -70,10 +88,8 @@ def build_overlay(ctx: dict[str, Any]) -> dict[str, Any] | bool:
             stary.unlink()
     (cil / jm).write_bytes(data)
     import numpy as np
-    hl = sorted(({'vyska': float(h['vyska']), 'nazev': str(h.get('nazev', '')), 'doba': str(h.get('doba', '')),
-                  'text': str(h.get('text', '')), 'zvirata': [str(z) for z in h.get('zvirata', [])]} for h in raw['hladiny']),
-                key=lambda h: h['vyska'])
     dno = float(np.nanmin(vysky)) + geo.HREF
-    return {'teren': f'doplnky/{ctx["plugin_id"]}/{jm}', 'x0': x0, 'y1': y1, 'krok': KROK, 'w': int(vysky.shape[1]),
+    return {'teren': f'doplnky/{ctx["plugin_id"]}/{jm}', 'x0': x0, 'y1': y1, 'krok': krok(geo.HALF), 'w': int(vysky.shape[1]),
             'h': int(vysky.shape[0]), 'posun': POSUN, 'mer': MER, 'href': geo.HREF, 'dno': round(dno, 1),
-            'max': float(raw.get('max', max(h['vyska'] for h in hl) + 60)), 'hladiny': hl, 'popis': str(raw.get('popis', ''))}
+            'max': float(raw.get('max', hladiny[-1]['vyska'] + 60)), 'hladiny': hladiny, 'popis': str(raw.get('popis', '')),
+            'nessie': str(raw.get('nessie', 'Nessie'))}

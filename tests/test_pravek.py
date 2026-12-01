@@ -39,6 +39,17 @@ class MrizkaTest(unittest.TestCase):
         self.assertEqual((v[15, 5], v[5, 15]), (10.0, 10.0))  # (0, 0) vlevo dole, (200, 200) vpravo nahoře
 
 
+class KrokTest(unittest.TestCase):
+    def test_krok_deli_stranu_ctverce(self):
+        self.assertEqual(hook.krok(1150.0), 20.0)
+        k = hook.krok(1155.0)                                 # vlastní velikost čtverce: krok se upraví, ať čtverce sedí
+        self.assertAlmostEqual(2 * 1155.0 / k, round(2 * 1155.0 / k))
+
+    def test_spatny_krok_odmitne(self):
+        with self.assertRaises(ValueError):
+            hook.mrizka([(0.0, 0.0, scena(lambda x, y: 0.0))], 100.0, krok=12.0)
+
+
 class PngTest(unittest.TestCase):
     def test_vyska_se_vrati_po_5_cm_a_nan_ma_modrou_nula(self):
         v = np.array([[-12.34, 0.0, 251.27], [np.nan, 1.0, -499.0]])
