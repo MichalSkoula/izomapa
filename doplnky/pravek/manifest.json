@@ -1,0 +1,9 @@
+{
+  "id": "pravek",
+  "name": "Pravěk",
+  "version": "1.0.0",
+  "description": "Posuvník v panelu napustí do dnešní krajiny vodu do zvolené výšky (třeba hladina pravěkého jezera nebo moře podle usazenin na geologické mapě); kopce nad hladinou zůstanou jako ostrovy. Ilustrace, ne rekonstrukce pobřeží.",
+  "hook": "overlay_hook.py",
+  "scripts": ["zvirata.js", "pravek.js"],
+  "styles": ["pravek.css"]
+}
