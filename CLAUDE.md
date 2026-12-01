@@ -143,7 +143,7 @@ Automaticky z dat vyjde celé město. Ručně je potřeba:
 - **Les a pole:** maska lesa z ortofota (`nastroje/les.py`), pole ze ZABAGED (`nastroje/zabaged.py`, `nastroje/pole.py`).
   `nastroje/pole_cesty.py` rozdělí velké bloky orné půdy podle cest, tratí a potoků a pak podle barvy na ortofotu
   na menší pole a plodinu vybere podle jasu (světlé obilí, tmavá kukuřice; `assets/zabaged.json` klíče `orna_dil`,
-  `orna_plodina`). Spouštět po `les.py` a `pole.py`, pak `./postav.sh render`.
+  `orna_plodina`). Dělí jen ostrá hranice na snímku, pozvolné přechody jasu (vlhkost půdy) pole nedělí (`HRANA`). Spouštět po `les.py` a `pole.py`, pak `./postav.sh render`.
   Když les nesedí, uprav prahy barev v `nastroje/les.py` a ověř na `build/orto_cele.jpg`.
   Když maska bere cesty, trať, louky nebo pole za les, zapni `"les_zrnitost": true` v `mesto.json`: koruny se poznají i podle
   zrnitosti ortofota a s laserem z `dmp_fetch.py` (`build/dmp/`) i podle bodů vegetace. Pak znovu `nastroje/les.py` a `./postav.sh render`.

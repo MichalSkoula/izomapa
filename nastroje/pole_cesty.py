@@ -42,6 +42,8 @@ print('cest a potoků', len(cary))
 # Mimo ortofoto (okraj za mapou) zůstane pole celé a plodinu vylosuje prep.py (None).
 MIN_OBLAST = 40000       # m² (4 ha)
 PRAHY = [(125, 'wheat'), (92, 'rape'), (60, 'soil'), (-1, 'maize')]   # jas 0–255, podle shluků barev polí v Kyjově
+HRANA = 30               # 75. percentil gradientu jasu na hranici dvou oblastí: pod ním přechod uvnitř jednoho pole (Kyjov:
+                         # vlhčí místa 19–29, hranice zeleného pole a holé půdy 78)
 ORTO = None
 if os.path.exists('build/orto_cele.jpg') and os.path.exists('build/les_maska.json'):
     from PIL import Image, ImageDraw
@@ -51,6 +53,23 @@ if os.path.exists('build/orto_cele.jpg') and os.path.exists('build/les_maska.jso
     OX0, OY1, OM = json.load(open('build/les_maska.json'))['x0y1m']
     JAS = ndimage.uniform_filter(ORTO.mean(-1), 11)
     TMA = ndimage.uniform_filter((ORTO.sum(-1) < 15).astype(np.float32), 7) > 0.5      # bez snímku (černá)
+    _j3 = ndimage.uniform_filter(ORTO.mean(-1), 3)
+    GR = np.hypot(ndimage.sobel(_j3, 0), ndimage.sobel(_j3, 1)); del _j3                   # ostrost změny jasu
+
+
+def _sousedi(L, i, gr):
+    """oblast i v mapě oblastí L (0 = mimo pole) -> {soused: (pixelů na společné hranici, 75. percentil gradientu jasu na ní)};
+    hranice = pixely obou oblastí do 2 px od té druhé"""
+    sl = tuple(slice(max(0, s.start - 3), s.stop + 3) for s in ndimage.find_objects((L == i).view(np.int8))[0])
+    Ls, a = L[sl], L[sl] == i
+    da = ndimage.binary_dilation(a, iterations=2)
+    out = {}
+    for j in np.unique(Ls[da & ~a]):
+        if j == 0: continue
+        b = Ls == j
+        hr = (a & ndimage.binary_dilation(b, iterations=2)) | (b & da)
+        out[int(j)] = (int(hr.sum()), float(np.percentile(gr[sl][hr], 75)))
+    return out
 
 
 def _maska_poly(m, c0, r0):
@@ -96,6 +115,31 @@ def ortofoto(p):
         if (tr < 0).all(): return [(p, _plodina1(p))]
         idx = ndimage.distance_transform_edt(tr < 0, return_distances=False, return_indices=True)
         tr = np.where(m, tr[idx[0], idx[1]], -1)
+    # jedno pole jen světlejší a tmavší (vlhkost půdy, stín mraku) by se u prahu rozpadlo na „maskáčové“ skvrny:
+    # hranice dvou plodin je na snímku ostrá, vlhčí místo přechází pozvolna. Sousední oblasti s měkkou společnou hranicí se
+    # sloučí; měří se jen ta společná hranice, takže přes ostrou nic neprojde (zůstane pruh jiné plodiny i pole vedle holé půdy).
+    gr = GR[r0:r1, c0:c1]
+    L, cls, n = np.zeros(tr.shape, np.int32), {}, 0
+    for k in range(len(PRAHY)):
+        lab, nk = ndimage.label(tr == k, structure=np.ones((3, 3)))
+        L[lab > 0] = lab[lab > 0] + n
+        cls.update({n + i: k for i in range(1, nk + 1)})
+        n += nk
+    vel = {i: int(v) for i, v in zip(range(1, n + 1), ndimage.sum(np.ones_like(L), L, range(1, n + 1)))}
+    sous = {i: _sousedi(L, i, gr) for i in cls}
+    ostre = set()                                              # dvojice s ostrou hranicí: nesloučí se ani po přidání třetí oblasti,
+    for _ in range(200):                                       # jejíž měkký úsek by ostrý v percentilu přehlasoval
+        ostre |= {(min(i, j), max(i, j)) for i in sous for j, (pocet, g) in sous[i].items() if pocet > 20 and g >= HRANA}
+        par = [(g, i, j) for i in sous for j, (pocet, g) in sous[i].items() if pocet > 20 and g < HRANA and i < j and (i, j) not in ostre]
+        if not par: break
+        _, i, j = min(par)                                     # nejměkčí hranici první, menší oblast převezme třídu větší
+        if vel[i] < vel[j]: i, j = j, i
+        L[L == j] = i; vel[i] += vel.pop(j); del cls[j], sous[j]
+        ostre = {(min(a if a != j else i, b if b != j else i), max(a if a != j else i, b if b != j else i)) for a, b in ostre}
+        sous[i] = _sousedi(L, i, gr)
+        for k in sous[i]: sous[k] = _sousedi(L, k, gr)
+    lut = np.full(n + 1, -1); lut[list(cls)] = list(cls.values())
+    tr = np.where(L > 0, lut[L], -1)
     tridy = [k for k in range(len(PRAHY)) if (tr == k).any()]
     if len(tridy) <= 1: return [(p, PRAHY[tridy[0]][1] if tridy else None)]
     obl = sorted(((_maska_poly(tr == k, c0, r0).intersection(p), PRAHY[k][1]) for k in tridy), key=lambda o: -o[0].area)
