@@ -1,6 +1,6 @@
 // Doplněk „Hic sunt dracones“: v prázdnu za okrajem mapy (kde data končí) plavou pixeloví mořští hadi jako příšery
 // na starých mapách v místech, kde kartografové nevěděli, co tam je. K tomu nápis ve stylu staré mapy.
-// Hadi žijí ve světě (metry) u rohů mapy, 2–4,4 km za rohem a kreslí se jen tam, kde se nepromítnou přes mapu
+// Hadi žijí ve světě (metry) za středy stran mapy, 3,5–5 km od okraje, a kreslí se jen tam, kde se nepromítnou přes mapu
 // (mimo obálku obrysu mapy včetně kopců a řezu zeminou). Přepínač „Mořští hadi“ ve Vrstvách (doplněk si ho přidá sám).
 (() => {
   const ID = 'draci';
@@ -72,14 +72,14 @@
       };
       // hadi v pásu za okrajem, plavou pomalu a vlní se; náhoda se semínkem = všude stejně
       let seed = 777; const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-      // rohy mapy (jižní, východní, severní, západní) a směr ven od mapy; u každého rohu skupinka hadů
-      const ROHY = [[x0, y0, -1, -1], [x1, y0, 1, -1], [x1, y1, 1, 1], [x0, y1, -1, 1]];
+      // hadi v prázdných trojúhelnících mezi rohy: za středem každé strany mapy (na obrazovce vlevo nahoře = sever,
+      // vpravo nahoře = východ, vpravo dole = jih, vlevo dole = západ), 3,5–5 km od okraje, rozptýlení podél strany
+      const sx2 = (x0 + x1) / 2, sy2 = (y0 + y1) / 2;
+      const STRANY = [[sx2, y1, 1, 0, 0, 1], [x1, sy2, 0, 1, 1, 0], [sx2, y0, 1, 0, 0, -1], [x0, sy2, 0, 1, -1, 0]];   // bod, směr podél, směr ven
       const tvorove = [];
       for (let i = 0; i < (D.pocet ?? 12); i++) {
-        // kotva za rohem (za nápisem); u bočních rohů posunutá nad čáru nápisu (na obrazovce nahoru = k severovýchodu)
-        const r = i % 4, [rx, ry, dx, dy] = ROHY[r], d = 2600 + rnd() * 1200;
-        const b = r === 1 ? 700 + rnd() * 900 : r === 3 ? -(700 + rnd() * 900) : (rnd() - 0.5) * 1400;
-        const kx = rx + dx * d + b * dx, ky = ry + dy * d - b * dy;
+        const [bx, by, px, py, vx, vy] = STRANY[i % 4], d = 3500 + rnd() * 1500, b = (rnd() - 0.5) * 3000;
+        const kx = bx + px * b + vx * d, ky = by + py * b + vy * d;
         tvorove.push({ x: kx, y: ky, kx, ky, smer: rnd() * Math.PI * 2, v: 5, faze: rnd() * 10 });
       }
       const venku = (x, y) => x < x0 - 250 || x > x1 + 250 || y < y0 - 250 || y > y1 + 250;
