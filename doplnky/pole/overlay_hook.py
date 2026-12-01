@@ -72,6 +72,7 @@ def stromy_u_poli(polygony: list, scene_trees, okraj: float = OKRAJ) -> list[lis
     from shapely.affinity import translate
     d = okraj / 2 ** 0.5                                   # posun po úhlopříčce k jihozápadu po krocích 5 m, kolem 3 m rezerva
     n = max(1, int(okraj // 5))
+    polygony = [shapely.make_valid(P) for P in polygony]      # zaokrouhlené souřadnice polí bývají samoprotnuté (GEOS pak spojení odmítne)
     oblast = shapely.union_all([translate(P, -d * k / n, -d * k / n) for P in polygony for k in range(n + 1)]).buffer(3)
     if oblast.is_empty:
         return []
