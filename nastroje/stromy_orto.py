@@ -153,14 +153,26 @@ def _vyjimky(ex, tree, x0, y1, w, h):
     return nd.binary_dilation(np.asarray(im), np.ones((5, 5)))
 
 
+def vyska_nad_terenem(g, v):
+    """body země g (x, y, z) a vegetace v (x, y, z) jednoho listu -> výška vegetace nad terénem (lineární prolnutí země);
+    kde prolnutí nedosáhne (kraj listu) nebo triangulace nejde (málo bodů, body na přímce), výška nejbližšího bodu země.
+    Bez bodů země None."""
+    from scipy.interpolate import LinearNDInterpolator
+    from scipy.spatial import cKDTree
+    if len(g) == 0: return None
+    try: zg = LinearNDInterpolator(g[:, :2], g[:, 2])(v[:, :2]) if len(g) >= 3 else np.full(len(v), np.nan)
+    except Exception: zg = np.full(len(v), np.nan)                 # QhullError: degenerovaná množina bodů
+    bez = ~np.isfinite(zg)
+    if bez.any(): zg[bez] = g[cKDTree(g[:, :2]).query(v[bez, :2])[1], 2]
+    return np.maximum(v[:, 2] - zg, 0)
+
+
 def _laser(geo):
     """body vegetace (třída 5) s výškou nad terénem; terén = lineární prolnutí bodů třídy 2.
     -> ((x, y, výška) vegetace, (x, y) země) v místních m. Laser je zřejmě bez listí (v Doksech pod polovinou korun
     z ortofota jen body země), takže strom nevyřazuje; jen jehličnan bez bodů vegetace vrátí na listnáč (jehlicnan_laser)"""
     import laspy
     from pyproj import Transformer
-    from scipy.interpolate import LinearNDInterpolator
-    from scipy.spatial import cKDTree
     fs = sorted(glob.glob('build/dmp/*.laz'))
     if not fs: return None
     Tr = Transformer.from_crs(5514, 4326, always_xy=True)
@@ -172,13 +184,12 @@ def _laser(geo):
         x, y = geo.to_local(*Tr.transform(np.asarray(l.x), np.asarray(l.y))); z = np.asarray(l.z)
         g = np.c_[x[c == 2], y[c == 2], z[c == 2]]; v = np.c_[x[c == 5], y[c == 5], z[c == 5]]
         G.append(g[:, :2])
-        if len(v) == 0 or len(g) < 3: continue
-        zg = LinearNDInterpolator(g[:, :2], g[:, 2])(v[:, :2])
-        bez = ~np.isfinite(zg)
-        if bez.any(): zg[bez] = g[cKDTree(g[:, :2]).query(v[bez, :2])[1], 2]
-        out.append(np.c_[v[:, :2], np.maximum(v[:, 2] - zg, 0)])
-    if not out: return None
-    return np.concatenate(out), np.concatenate(G)
+        h = vyska_nad_terenem(g, v) if len(v) else None
+        if h is not None: out.append(np.c_[v[:, :2], h])
+    G = np.concatenate(G)
+    if not len(G) and not out: return None
+    # bez bodů vegetace se vrátí aspoň body země: jehličnan, pod kterým laser vidí jen zem, pak jde na listnáč
+    return (np.concatenate(out) if out else np.zeros((0, 3))), G
 
 
 def jehlicnan_laser(con, veg, zem):
