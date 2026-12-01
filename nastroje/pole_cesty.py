@@ -57,9 +57,9 @@ if os.path.exists('build/orto_cele.jpg') and os.path.exists('build/les_maska.jso
     GR = np.hypot(ndimage.sobel(_j3, 0), ndimage.sobel(_j3, 1)); del _j3                   # ostrost změny jasu
 
 
-def _hrana(tr, k, ok, gr):
-    """medián ostrosti (gradientu jasu) na hranici oblasti k s ostatními oblastmi pole; 0, když hranice skoro není"""
-    a = tr == k
+def _hrana(a, tr, ok, gr):
+    """medián ostrosti (gradientu jasu) na hranici oblasti a (maska) s ostatními oblastmi pole; 0, když společná hranice
+    skoro není (do ~20 pixelů, tj. pár desítek metrů): taková oblast se vždy přidá k okolí"""
     hr = a & ndimage.binary_dilation(ok & (tr >= 0) & ~a, iterations=2) & ok
     return float(np.median(gr[hr])) if hr.sum() > 20 else 0.0
 
@@ -109,15 +109,20 @@ def ortofoto(p):
         tr = np.where(m, tr[idx[0], idx[1]], -1)
     # jedno pole jen světlejší a tmavší (vlhkost půdy, stín mraku) by se u prahu rozpadlo na „maskáčové“ skvrny:
     # hranice dvou plodin je na snímku ostrá, vlhčí místo přechází pozvolna. Oblast s měkkou hranicí se přidá k okolí.
+    # Po souvislých oblastech, ne po třídách: skutečný pruh jiné plodiny nezmizí kvůli vlhkým skvrnám stejného jasu.
     gr = GR[r0:r1, c0:c1]
-    while True:
-        tridy = [k for k in range(len(PRAHY)) if (tr == k).any()]
-        if len(tridy) <= 1: break
-        hrany = {k: _hrana(tr, k, ok, gr) for k in tridy}
-        mekke = [k for k in tridy if hrany[k] < HRANA]
+    for _ in range(50):                                        # pojistka: každý krok jednu oblast ubere
+        obl = []                                               # (mapa oblastí, číslo oblasti, výřez, počet pixelů)
+        for k in range(len(PRAHY)):
+            lab, n = ndimage.label(tr == k, structure=np.ones((3, 3)))   # i přes roh, jinak doplnění dělá nové kousky
+            for i, sl in enumerate(ndimage.find_objects(lab), 1):
+                sl = tuple(slice(max(0, s.start - 3), s.stop + 3) for s in sl)   # okraj na rozšíření o 2 px
+                obl.append((lab, i, sl, int((lab[sl] == i).sum())))
+        if len(obl) <= 1: break
+        mekke = [o for o in obl if _hrana(o[0][o[2]] == o[1], tr[o[2]], ok[o[2]], gr[o[2]]) < HRANA]
         if not mekke: break
-        k = min(mekke, key=lambda k: (tr == k).sum())         # nejmenší měkkou oblast pryč, doplní ji okolí
-        tr[tr == k] = -1
+        lab, i, sl, _ = min(mekke, key=lambda o: o[3])           # nejmenší měkkou oblast pryč, doplní ji okolí
+        tr[sl][lab[sl] == i] = -1
         idx = ndimage.distance_transform_edt(tr < 0, return_distances=False, return_indices=True)
         tr = np.where(m, tr[idx[0], idx[1]], -1)
     tridy = [k for k in range(len(PRAHY)) if (tr == k).any()]
