@@ -15,7 +15,7 @@
     uniform sampler2D T; uniform ivec4 R;                     // R = levý sloupec, horní řádek, políček na řádek, krok v políčkách
     uniform vec4 PX, PY, PZ; uniform vec4 G;                  // G = x0, y1, krok m, hladina nad HREF
     uniform vec2 K;                                           // posun a měřítko výšky v PNG
-    out float d; out float ok;
+    out float d; out float ok; out vec2 xy;
     const ivec2 ROH[6] = ivec2[6](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(0, 1), ivec2(1, 0), ivec2(1, 1));
     void main() {
       int b = gl_VertexID / 6; ivec2 r = ROH[gl_VertexID % 6];
@@ -26,18 +26,28 @@
       ok = t.b;
       d = G.w - h;
       vec4 w = vec4(G.x + float(p.x) * G.z, G.y - float(p.y) * G.z, max(h, G.w), 1.0);
+      xy = w.xy;
       gl_Position = vec4(dot(PX, w), dot(PY, w), dot(PZ, w), 1.0);
     }`;
   const FS = `#version 300 es
     precision highp float;
-    in float d; in float ok; uniform float N; out vec4 o;
+    in float d; in float ok; in vec2 xy; uniform float N; uniform ivec3 O; out vec4 o;
+    // pixel vody = pixel mapy (zblízka) nebo jejich skupina; O = index levého horního pixelu plátna v mřížce mapy a výška plátna,
+    // takže rozptyl (Bayer 4 × 4) i odlesky drží na mapě a při posunu se nehýbou
+    const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+    float hash(ivec2 q) { return fract(sin(float(q.x) * 12.9898 + float(q.y) * 78.233) * 43758.5453); }
     void main() {
       if (ok < 0.999) discard;                                // kraj mapy bez terénu
       if (d <= 0.0) { o = vec4(0.0); return; }                // souš: jen zakryje vodu za sebou
-      float s = floor(smoothstep(0.0, 45.0, d) * 5.0 + 0.5) / 5.0;   // hloubka po pásech jako barvy v pixel-art mapě
+      ivec2 q = ivec2(O.x + int(gl_FragCoord.x), O.y + O.z - 1 - int(gl_FragCoord.y));
+      float b = (BAYER[(q.y & 3) * 4 + (q.x & 3)] + 0.5) / 16.0;
+      float t = smoothstep(0.0, 45.0, d) * 5.0;               // hloubka po pásech jako barvy v pixel-art mapě, mezi nimi rozptyl
+      float s = (floor(t) + (fract(t) > b ? 1.0 : 0.0)) / 5.0;
       vec3 c = mix(vec3(0.42, 0.72, 0.78), vec3(0.11, 0.33, 0.52), s);
-      if (d < 1.2) c = mix(c, vec3(0.86, 0.93, 0.92), 0.6);    // příboj u břehu
-      float a = mix(0.62, 0.93, min(1.0, s * 1.8));
+      if (d < 1.2) c = vec3(0.86, 0.93, 0.92);                // příboj u břehu
+      else if (d < 2.5 && b < 0.5) c = mix(c, vec3(0.86, 0.93, 0.92), 0.5);
+      else if (d > 4.0 && hash(q) > 0.985) c = mix(c, vec3(0.9, 0.96, 1.0), 0.45);   // odlesky na vlnách
+      float a = mix(0.7, 0.94, min(1.0, s * 1.8));
       c *= 1.0 - 0.6 * N;
       o = vec4(c * a, a);
     }`;
@@ -104,7 +114,7 @@
       const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
       const pr = gl.createProgram();
       gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr);
-      const U = Object.fromEntries(['T', 'R', 'PX', 'PY', 'PZ', 'G', 'K', 'N'].map((k) => [k, gl.getUniformLocation(pr, k)]));
+      const U = Object.fromEntries(['T', 'R', 'PX', 'PY', 'PZ', 'G', 'K', 'N', 'O'].map((k) => [k, gl.getUniformLocation(pr, k)]));
       gl.bindVertexArray(gl.createVertexArray());
       // hloubka (vzdálenost od pozorovatele) na rozsah mapy: rohy mřížky od dna řezu po nejvyšší hladinu
       const dep = (x, y, h) => -(x * Z[0] + h * Z[1] - y * Z[2]);
@@ -112,10 +122,16 @@
       const ds = []; for (const x of xr) for (const y of yr) for (const h of [-300, D.max - D.href + 300]) ds.push(dep(x, y, h));
       const d0 = Math.min(...ds), d1 = Math.max(...ds);
 
+      const PIX = 3;                                          // pixel vody aspoň tolik px obrazovky; zblízka = pixel mapy
+      let rect = null;                                        // kam na obrazovku patří plátno: x, y, šířka, výška (px CSS)
       function kresli(view) {
-        const { sx, ox, oy, cw, ch, dpr } = view;
-        const W = Math.round(cw * dpr), H = Math.round(ch * dpr), cv = gl.canvas;
+        const { sx, ox, oy, cw, ch } = view;
+        // pixel vody = k pixelů obrázku mapy, mřížka přichycená k mapě (ox, oy), plátno o pixel přesahuje obrazovku
+        const p = Math.max(1, Math.round(PIX / sx)) * sx;
+        const bx = ((ox % p) + p) % p - p, by = ((oy % p) + p) % p - p;
+        const W = Math.ceil((cw - bx) / p), H = Math.ceil((ch - by) / p), cv = gl.canvas;
         if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+        rect = [bx, by, W * p, H * p];
         gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         // výřez obrazovky v mřížce (+ rezerva na kopce, které se do výřezu promítnou zdálky)
         const cor = [[0, 0], [cw, 0], [0, ch], [cw, ch]].map(([a, b]) => api.imgToWorld((a - ox) / sx, (b - oy) / sx));
@@ -128,9 +144,9 @@
         const st = Math.max(1, Math.ceil(Math.sqrt((c1 - c0) * (r1 - r0) / MAX_BUNEK)));
         const nc = Math.ceil((c1 - c0) / st), nr = Math.ceil((r1 - r0) / st);
         // svět (x, y, h nad HREF) -> ořezové souřadnice: obrázek mapy toImg (lineární), obrazovka ox + ix·sx, hloubka dep
-        const m = cam.mpp, k = 2 * sx / cw, q = 2 * sx / ch;
-        const PX = [k * X[0] / m, -k * X[2] / m, k * X[1] / m, k * (-cam.x0 / m) + 2 * ox / cw - 1];
-        const PY = [q * Y[0] / m, -q * Y[2] / m, q * Y[1] / m, -q * cam.y1 / m - 2 * oy / ch + 1];
+        const m = cam.mpp, rw = W * p, rh = H * p, k = 2 * sx / rw, q = 2 * sx / rh;
+        const PX = [k * X[0] / m, -k * X[2] / m, k * X[1] / m, k * (-cam.x0 / m) + 2 * (ox - bx) / rw - 1];
+        const PY = [q * Y[0] / m, -q * Y[2] / m, q * Y[1] / m, -q * cam.y1 / m - 2 * (oy - by) / rh + 1];
         const s = 2 / (d1 - d0), PZ = [-Z[0] * s, Z[2] * s, -Z[1] * s, -2 * d0 / (d1 - d0) - 1];
         gl.useProgram(pr);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(U.T, 0);
@@ -139,6 +155,7 @@
         gl.uniform4f(U.G, D.x0, D.y1, D.krok, hl - D.href);
         gl.uniform2f(U.K, D.posun, D.mer);
         gl.uniform1f(U.N, view.night || 0);
+        gl.uniform3i(U.O, Math.round((bx - ox) / p), Math.round((by - oy) / p), H);
         gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
         gl.drawArrays(gl.TRIANGLES, 0, nc * nr * 6);
       }
@@ -149,7 +166,7 @@
         if (!last || last.sx !== sx || last.ox !== ox || last.oy !== oy || last.cw !== cw || last.ch !== ch || last.dpr !== dpr || last.n !== n) {
           kresli(view); last = { sx, ox, oy, cw, ch, dpr, n };
         }
-        ctx.drawImage(gl.canvas, 0, 0, cw, ch);
+        if (rect) { const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = false; ctx.drawImage(gl.canvas, ...rect); ctx.imageSmoothingEnabled = sm; }
       }, { layer: 'world' });
     },
     onDestroy() { if (unsub) unsub(); unsub = null; },
