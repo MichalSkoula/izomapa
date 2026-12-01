@@ -1,0 +1,8 @@
+{
+  "id": "draci",
+  "name": "Hic sunt dracones",
+  "version": "1.0.0",
+  "description": "V prázdnu za okrajem mapy, kde data končí, plavou jako na starých mapách pixeloví mořští hadi a je tam nápis Hic sunt dracones. Vlastní přepínač „Mořští hadi“ ve Vrstvách.",
+  "hook": "overlay_hook.py",
+  "scripts": ["draci.js"]
+}
