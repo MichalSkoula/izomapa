@@ -127,12 +127,15 @@ def ortofoto(p):
         n += nk
     vel = {i: int(v) for i, v in zip(range(1, n + 1), ndimage.sum(np.ones_like(L), L, range(1, n + 1)))}
     sous = {i: _sousedi(L, i, gr) for i in cls}
-    for _ in range(200):                                       # pojistka: každý krok ubere jednu oblast
-        par = [(g, i, j) for i in sous for j, (pocet, g) in sous[i].items() if pocet > 20 and g < HRANA and i < j]
+    ostre = set()                                              # dvojice s ostrou hranicí: nesloučí se ani po přidání třetí oblasti,
+    for _ in range(200):                                       # jejíž měkký úsek by ostrý v percentilu přehlasoval
+        ostre |= {(min(i, j), max(i, j)) for i in sous for j, (pocet, g) in sous[i].items() if pocet > 20 and g >= HRANA}
+        par = [(g, i, j) for i in sous for j, (pocet, g) in sous[i].items() if pocet > 20 and g < HRANA and i < j and (i, j) not in ostre]
         if not par: break
         _, i, j = min(par)                                     # nejměkčí hranici první, menší oblast převezme třídu větší
         if vel[i] < vel[j]: i, j = j, i
         L[L == j] = i; vel[i] += vel.pop(j); del cls[j], sous[j]
+        ostre = {(min(a if a != j else i, b if b != j else i), max(a if a != j else i, b if b != j else i)) for a, b in ostre}
         sous[i] = _sousedi(L, i, gr)
         for k in sous[i]: sous[k] = _sousedi(L, k, gr)
     lut = np.full(n + 1, -1); lut[list(cls)] = list(cls.values())
