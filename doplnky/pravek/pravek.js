@@ -60,7 +60,7 @@
       const X = cam.X, Y = cam.Y, Z = [X[1] * Y[2] - X[2] * Y[1], X[2] * Y[0] - X[0] * Y[2], X[0] * Y[1] - X[1] * Y[0]];
       const gl = document.createElement('canvas').getContext('webgl2', { premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: false });
 
-      // ---------- ovládání v panelu (před Vrstvami) ----------
+      // ---------- ovládání v panelu ----------
       const box = document.createElement('details');
       box.className = 'pravek';
       const dnes = Math.floor(D.dno);
@@ -75,7 +75,9 @@
           <label title="Výmysl. Ale kdo ví…"><input type="checkbox" id="pzNessie"> Kyjovská Nessie</label>
         </div>
         <p class="pravek-popis"></p>`;
-      document.querySelector('details.vrstvy')?.before(box);
+      // před Vrstvy (blok s .layers, nebo jejich sbalovací sekce), jinak před Místa a příběhy, jinak na konec panelu
+      const kam = document.querySelector('details.vrstvy') || document.querySelector('.panel .layers')?.parentElement || document.getElementById('placesBox');
+      if (kam) kam.before(box); else document.querySelector('.panel')?.append(box);
       const rng = box.querySelector('#pravekH'), stav = box.querySelector('.pravek-stav'), body = box.querySelector('.pravek-body');
       box.querySelector('.pravek-popis').textContent = D.popis || '';
       const stops = [{ vyska: dnes, nazev: 'Dnes' }, ...D.hladiny];

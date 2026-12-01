@@ -166,7 +166,6 @@
       }
       ctx.restore();
     }
-    window.PravekZvirata.seznam = () => zvirata;               // ladění v konzoli
     return { nastav, kresli };
   };
 })();
