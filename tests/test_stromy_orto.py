@@ -63,3 +63,29 @@ class StromyOrtoTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class VyskaNadTerenemTest(unittest.TestCase):
+    """nastroje.stromy_orto.vyska_nad_terenem: terén pod vegetací po listech laseru"""
+    def setUp(self):
+        from nastroje.stromy_orto import vyska_nad_terenem
+        self.f = vyska_nad_terenem
+        xx, yy = np.meshgrid(np.arange(0, 101, 10.0), np.arange(0, 101, 10.0))
+        self.g = np.c_[xx.ravel(), yy.ravel(), 200 + 0.1 * xx.ravel()]   # svah 10 %
+
+    def test_uvnitr_listu_prolnuti(self):
+        h = self.f(self.g, np.array([[55.0, 55.0, 215.5]]))
+        self.assertAlmostEqual(float(h[0]), 10.0, places=6)            # terén 205,5
+
+    def test_kraj_listu_nejblizsi_bod(self):
+        h = self.f(self.g, np.array([[103.0, 50.0, 221.0]]))           # mimo obal bodů země: nejbližší (100, 50) má 210
+        self.assertAlmostEqual(float(h[0]), 11.0, places=6)
+
+    def test_body_na_primce_nespadne(self):
+        g = np.array([[0.0, 0, 200], [10, 0, 201], [20, 0, 202]])
+        h = self.f(g, np.array([[11.0, 1.0, 206.0]]))
+        self.assertAlmostEqual(float(h[0]), 5.0, places=6)
+
+    def test_pod_terenem_nula_a_bez_zeme_none(self):
+        self.assertEqual(float(self.f(self.g, np.array([[50.0, 50, 100]]))[0]), 0.0)
+        self.assertIsNone(self.f(np.zeros((0, 3)), np.array([[1.0, 1, 1]])))
