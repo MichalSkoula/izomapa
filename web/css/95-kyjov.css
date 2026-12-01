@@ -15,3 +15,5 @@ details.nastaveni .nastaveni-obsah { display: grid; gap: 12px; margin-top: 10px;
 }
 /* hlavní sekce panelu větším písmem než popisky uvnitř (Roční období, Denní doba…) */
 .panel > details > summary { font-size: 1rem; padding: 2px 0; }
+/* zaškrtávátka oranžová jako vybraná tlačítka */
+.panel input[type="checkbox"] { accent-color: var(--tile); }
