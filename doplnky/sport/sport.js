@@ -142,9 +142,10 @@
           if (S.mic) {
             const [x, y] = W3(S.mic[0], S.mic[1]), z = gz(x, y), m0 = toImg(x, y, z), m1 = toImg(x, y, z + S.mic[2] + 0.11);
             if (!skryty(x, y, z)) items.push({ y: m0[1] + 0.1, f: () => {
-              const r = Math.max(0.8, u * 1.1);
+              // míč: fotbalový ~22 cm, tenisák kvůli čitelnosti ~14 cm; aspoň 2 px (1,5 px tenisák), ať je vidět i z dálky
+              const tenis = p[5] === 'tenis', d = Math.max(tenis ? 1.5 : 2, u * (tenis ? 1.4 : 2.2)), r = d / 1.2;
               ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(view.ox + m0[0] * view.sx - r, view.oy + m0[1] * view.sx - r / 3, 2 * r, Math.max(1, r * 0.6));
-              ctx.fillStyle = p[5] === 'tenis' ? '#e4f05a' : '#fbfbf6'; ctx.fillRect(view.ox + m1[0] * view.sx - r / 2, view.oy + m1[1] * view.sx - r, r * 1.2, r * 1.2);
+              ctx.fillStyle = tenis ? '#e4f05a' : '#fbfbf6'; ctx.fillRect(view.ox + m1[0] * view.sx - d / 2, view.oy + m1[1] * view.sx - d, d, d);
             } });
           }
         }
