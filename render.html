@@ -133,6 +133,12 @@ function pushBox(B, frame, s0, s1, t0, t1, y0, y1, col, aw, colTop) {
 }
 const tv = (x, y, z) => [x, z, -y];   // (východ, sever, výška) -> three
 const frameAt = (x, y, z, ang) => (s, t, h) => tv(x + Math.cos(ang) * s - Math.sin(ang) * t, y + Math.sin(ang) * s + Math.cos(ang) * t, z + h);
+const beam = (B, p, q, w, col, aw) => {                              // tenký trám mezi dvěma body (three souřadnice): dva zkřížené pásy
+  const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], L = Math.hypot(...d) || 1, x = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  let u = x(d, [0, 1, 0]); if (Math.hypot(...u) < 1e-3 * L) u = x(d, [1, 0, 0]);
+  const n = (v) => { const l = Math.hypot(...v); return v.map((c) => c / l * w / 2); };
+  for (const o of [n(u), n(x(d, u))]) pushQuad(B, [p[0] - o[0], p[1] - o[1], p[2] - o[2]], [q[0] - o[0], q[1] - o[1], q[2] - o[2]], [q[0] + o[0], q[1] + o[1], q[2] + o[2]], [p[0] + o[0], p[1] + o[1], p[2] + o[2]], col, aw);
+};
 const C255 = (rgb) => rgb.map((v) => v / 255);
 
 // ---------- terén ----------
@@ -832,14 +838,14 @@ function pamModely(W, R, X) {
 {
   const P = scene.props;
   const make = (fn) => { const B = newBuf(); fn(B, (s, t, y) => tv(s, t, y)); return geom(B); };
-  const inst = (g, items, place, colorFn) => {
+  const inst = (g, items, place, colorFn, scaleFn) => {
     if (!items.length) return;
     const m = new THREE.InstancedMesh(g, solidMat, items.length);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
     items.forEach((it, i) => {
       const [x, y, z, ang] = place(it);
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ang);
-      m4.compose(new THREE.Vector3(x, z, -y), q, new THREE.Vector3(1, 1, 1));
+      m4.compose(new THREE.Vector3(x, z, -y), q, new THREE.Vector3(...(scaleFn ? scaleFn(it) : [1, 1, 1])));
       m.setMatrixAt(i, m4);
       if (colorFn) m.setColorAt(i, col.setRGB(...colorFn(it, i)));
     });
@@ -933,6 +939,42 @@ function pamModely(W, R, X) {
     pushTri(B, F(-2.4, -1.8, 2.4), F(-2.4, 1.8, 2.4), F(-2.4, 0, 3.6), [0.80, 0.76, 0.68], [0, 1, 0, 0]);
     pushTri(B, F(2.4, 1.8, 2.4), F(2.4, -1.8, 2.4), F(2.4, 0, 3.6), [0.80, 0.76, 0.68], [0, 1, 0, 0]);
   }), P.shed || [], id);
+  // fotbalové brány (prep.py: [x, y, z, natočení, šířka]; s podél brány, t dozadu): bílé tyče a břevno, šedý zadní rám, síť vzadu, nahoře i po stranách
+  const goalG = (w, h, d) => make((B) => {
+    const W2 = w / 2, r = w > 5 ? 0.1 : 0.07, top = d * 0.4, a = [0, 1, 1, 0], WH = [0.97, 0.97, 0.96], RAM = [0.74, 0.75, 0.77], NET = [0.88, 0.89, 0.90];
+    const ln = (p, q, col, ww) => beam(B, F(...p), F(...q), ww, col, a);
+    const vzad = (f) => [top + (d - top) * f, h * (1 - f)];   // bod zadní šikmé sítě (f 0 nahoře, 1 dole) jako [t, výška]
+    for (const s of [-W2, W2]) pushBox(B, F, s - r, s + r, -r, r, 0, h, WH, a);
+    pushBox(B, F, -W2 - r, W2 + r, -r, r, h - 2 * r, h, WH, a);
+    for (const s of [-W2, W2]) { ln([s, 0, h], [s, top, h], RAM, 0.08); ln([s, top, h], [s, d, 0.03], RAM, 0.08); ln([s, 0, 0.03], [s, d, 0.03], RAM, 0.08); }
+    ln([-W2, top, h], [W2, top, h], RAM, 0.08); ln([-W2, d, 0.03], [W2, d, 0.03], RAM, 0.08);
+    // síť: drobná plochá políčka v rovině sítě, každá druhá řada posunutá o půl oka (šachovnice); souvislé pruty by z izometrie vyšly
+    // jako zábradlí a kostičky by se při pohledu z boku slily do šedé plochy, políčko z boku zmizí jako skutečná síť
+    const m = 0.2, k = 0.05, L = Math.hypot(d - top, h);
+    const uzel = (c, u, v) => {
+      const P = (i, j) => F(c[0] + i * u[0] + j * v[0], c[1] + i * u[1] + j * v[1], c[2] + i * u[2] + j * v[2]);
+      pushQuad(B, P(-k, -k), P(k, -k), P(k, k), P(-k, k), NET, a); pushQuad(B, P(-k, -k), P(-k, k), P(k, k), P(k, -k), NET, a);
+    };
+    const S = [1, 0, 0], T = [0, 1, 0], Y = [0, 0, 1], SIK = [0, (d - top) / L, -h / L];
+    let rada = 0;
+    const radaS = (t, y, v) => { const o = (rada++ % 2) * m / 2; for (let s = -W2 + m / 4 + o; s < W2; s += m) uzel([s, t, y], S, v); };
+    for (let t = m / 2; t < top; t += m) radaS(t, h, T);
+    for (let f = m / 2 / L; f < 1; f += m / L) { const [t, y] = vzad(f); radaS(t, y, SIK); }
+    for (const s of [-W2, W2]) {
+      rada = 0;
+      for (let y = m / 2; y < h; y += m) { const o = (rada++ % 2) * m / 2; for (let t = m / 4 + o; t < vzad(1 - y / h)[0]; t += m) uzel([s, t, y], T, Y); }
+    }
+  });
+  const GOAL = (P.goal || []);
+  inst(goalG(7.32, 2.44, 2.0), GOAL.filter((g) => g[4] > 5), id);
+  inst(goalG(3, 2, 1.2), GOAL.filter((g) => g[4] <= 5), id);
+  // síť tenisového kurtu (prep.py: [x, y, z, natočení podél sítě, měřítko kurtu]): tmavé sloupky, tmavá síť, bílá páska nahoře
+  inst(make((B) => {
+    const D = [0.18, 0.19, 0.20], a = [0, 1, 0, 0];
+    for (const s of [-6.4, 6.4]) pushBox(B, F, s - 0.05, s + 0.05, -0.05, 0.05, 0, 1.07, D, a);
+    pushBox(B, F, -6.4, 6.4, -0.015, 0.015, 0.04, 0.86, [0.25, 0.27, 0.28], a);
+    pushBox(B, F, -6.4, 6.4, -0.03, 0.03, 0.86, 0.94, [0.95, 0.95, 0.93], [0, 1, 1, 0]);
+  }), P.tnet || [], id, null, (it) => [it[4] ?? 1, 1, 1]);
   const carG = make((B) => {
     pushBox(B, F, -2.1, 2.1, -0.88, 0.88, 0.3, 1.0, [1, 1, 1], [0, 0, 0, 0]);
     pushBox(B, F, -1.2, 1.0, -0.8, 0.8, 1.0, 1.45, [0.28, 0.34, 0.42], [0, 1, 0, 0]);
@@ -1111,6 +1153,36 @@ function pamModely(W, R, X) {
     pushQuad(L, A(x1 - nx, y1 - ny, z1 + H0), A(x0 - nx, y0 - ny, z0 + H0), A(x0 - nx, y0 - ny, z0 + H1), A(x1 - nx, y1 - ny, z1 + H1), col, aw);
     pushQuad(L, A(x0 + nx, y0 + ny, z0 + H1), A(x1 + nx, y1 + ny, z1 + H1), A(x1 - nx, y1 - ny, z1 + H1), A(x0 - nx, y0 - ny, z0 + H1), col.map((v) => v * 1.15), aw);
     for (let d = 0; d < len; d += 9) { const t = d / len; pushBox(L, frameAt(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t, 0), -0.15, 0.15, -0.15, 0.15, -0.3, H0, [0.33, 0.24, 0.20], [0, 1, 0, 0]); }
+  }
+  // koleje (prep: scene.lines.rail, osa s terénem; štěrkové lože je v textuře): betonové pražce po 0,6 m a dvě kolejnice (rozchod 1435 mm)
+  {
+    const band = (x0, y0, z0, x1, y1, z1, w, b, t0, t1, col) => {   // svislý pás podél úseku od výšky b do t nad osou (stojina kolejnice)
+      const len = Math.hypot(x1 - x0, y1 - y0), nx = -(y1 - y0) / len * w / 2, ny = (x1 - x0) / len * w / 2, aw = [0, 1, 1, 0], A = tv;
+      pushQuad(L, A(x0 + nx, y0 + ny, z0 + b), A(x1 + nx, y1 + ny, z1 + b), A(x1 + nx, y1 + ny, z1 + t1), A(x0 + nx, y0 + ny, z0 + t0), col, aw);
+      pushQuad(L, A(x1 - nx, y1 - ny, z1 + b), A(x0 - nx, y0 - ny, z0 + b), A(x0 - nx, y0 - ny, z0 + t0), A(x1 - nx, y1 - ny, z1 + t1), col, aw);
+    };
+    const SLP = SEASON_ID === 3 ? [0.84, 0.86, 0.90] : [0.60, 0.58, 0.55], RW = [0.27, 0.25, 0.24], RT = SEASON_ID === 3 ? [0.62, 0.63, 0.66] : [0.74, 0.72, 0.68];
+    for (const pl of scene.lines.rail || []) {
+      let d0 = 0.3;                                    // pražce navazují přes body osy
+      if (pl.length > 1) {                             // fáze z absolutní polohy, ať pražce navazují i přes hranu čtverce
+        const ax = pl[0][0] + OFFX, ay = pl[0][1] + OFFY, bx = pl[1][0] + OFFX, by = pl[1][1] + OFFY, l = Math.hypot(bx - ax, by - ay) || 1;
+        d0 = ((0.3 - (ax * (bx - ax) + ay * (by - ay)) / l) % 0.6 + 0.6) % 0.6;
+      }
+      for (let i = 0; i < pl.length - 1; i++) {
+        const [x0, y0, z0] = pl[i], [x1, y1, z1] = pl[i + 1], len = Math.hypot(x1 - x0, y1 - y0); if (len < 0.05) continue;
+        const ang = Math.atan2(y1 - y0, x1 - x0), ux = (x1 - x0) / len, uy = (y1 - y0) / len;
+        let d = d0;
+        for (; d < len; d += 0.6) { const t = d / len; pushBox(L, frameAt(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t, ang), -0.13, 0.13, -1.3, 1.3, 0.02, 0.12, SLP, [0, 1, 0, 0]); }
+        d0 = d - len;
+        for (const o of [-0.7175, 0.7175]) {
+          const ox = -uy * o, oy = ux * o;
+          band(x0 + ox, y0 + oy, z0, x1 + ox, y1 + oy, z1, 0.075, 0.1, 0.26, 0.26, RW);
+          const q = 0.0375, A = tv;
+          pushQuad(L, A(x0 + ox - uy * q, y0 + oy + ux * q, z0 + 0.265), A(x0 + ox + uy * q, y0 + oy - ux * q, z0 + 0.265),
+            A(x1 + ox + uy * q, y1 + oy - ux * q, z1 + 0.265), A(x1 + ox - uy * q, y1 + oy + ux * q, z1 + 0.265), RT, [0, 0, 0, 0]);   // lesklá hlava
+        }
+      }
+    }
   }
   // mosty a lávky (prep: scene.bridges, body [x, y, mostovka, terén]): souvislý pás (společné rohy na spojích, vyhlazená výška),
   // nad terénem most s boky, zábradlím a pilíři, nízko nad terénem zemní násyp

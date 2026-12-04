@@ -12,7 +12,7 @@ Prohlížeč z toho podle skutečného času dopočítá, kde je každé vozidlo
 import csv, io, json, os, subprocess, sys, time, zipfile
 import shapely
 from nastroje.gtfs_casy import cekani_na_konecne, dopln_mezicasy, pravidelna_linka
-from geo import CHUNKS, HALF, MESTO, chunk_center, to_local
+from geo import CHUNKS, HALF, MESTO, chunk_center, chunk_dir, to_local
 
 URL = (MESTO.get('mhd') or {}).get('gtfs')
 if not URL: print('mesto.json nemá mhd.gtfs – MHD se vynechá'); sys.exit()
@@ -163,7 +163,7 @@ import heapq as _hq, math as _m
 _gk = lambda p: (round(p[0] / 2) * 2, round(p[1] / 2) * 2)
 _g = {}
 for _c in CHUNKS:
-    _f = 'build/info_src.json' if tuple(_c) == (0, 0) else f'build/c{_c[0]}_{_c[1]}/info_src.json'
+    _f = f'{chunk_dir(_c)}/info_src.json'
     if not os.path.exists(_f): continue
     _cx, _cy = chunk_center(_c)
     for _t in json.load(open(_f, encoding='utf-8')).get('trams') or []:

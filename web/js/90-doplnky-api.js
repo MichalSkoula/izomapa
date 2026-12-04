@@ -1,4 +1,4 @@
-  const SWIM = {};                                             // oblečení chodce přepsané na plavky (drawPerson)
+  let SWIM = {}, nSWIM = 0;                                             // oblečení chodce přepsané na plavky (drawPerson)
   window.Izomapa = {
     libs: pluginLibs,
     registerLib(id, api) { if (id) pluginLibs[id] = api; },
@@ -57,14 +57,17 @@
       }
     },
     // postava jako chodci mapy (75-chodci.js: body po 10 cm, oblečení podle období) v bodě světa; i = číslo postavy (oblečení),
-    // o = { kid, dx, dy: směr pohybu ve světě, frame: krok 0–3, season, swim: barva plavek }. Zakrytí neřeší (occluded);
+    // o = { kid, dx, dy: směr pohybu ve světě, frame: krok 0–3, season, swim: barva plavek, vesta: [vesta, kalhoty] (policista, dělník: oblečení podle období, vždy dlouhé kalhoty), dres: [triko, trenýrky] (sportovec) }. Zakrytí neřeší (occluded);
     // vrátí false, když je mapa moc oddálená a postava se nekreslí
     drawPerson(x, y, z, i, o, view) {
       const u = Math.abs(toImg(0, 0, 1)[1] - toImg(0, 0, 0)[1]) * 0.1 * view.sx;
       if (u < 0.3) return false;
-      const season = o.season || state.season, kid = !!o.kid, key = season + (kid ? 'k' : '') + i + (o.swim ? 's' + o.swim : '');
+      const season = o.season || state.season, kid = !!o.kid, key = season + (kid ? 'k' : '') + i + (o.swim ? 's' + o.swim : '') + (o.vesta ? 'v' + o.vesta : '') + (o.dres ? 'd' + o.dres : '');
       let f = outfitOf(season, i, kid);
+      if ((o.swim || o.dres || o.vesta) && !SWIM[key] && ++nSWIM > 4000) { SWIM = {}; nSWIM = 1; }   // los dresů se mění po půlhodinách: strop jako PSPR
       if (o.swim) f = SWIM[key] || (SWIM[key] = { ...f, top: 'tank', topC: i % 2 ? o.swim : f.skin, bot: 'shorts', botC: o.swim, shoes: f.skin, bag: null, hat: null, scarf: null, gloves: null, glasses: false });
+      if (o.vesta) f = SWIM[key] || (SWIM[key] = { ...f, top: ['tank', 'dress'].includes(f.top) ? 'tee' : f.top, topC: o.vesta[0], bot: 'trousers', botC: o.vesta[1], bag: null, glasses: false });
+      if (o.dres) f = SWIM[key] || (SWIM[key] = { ...f, top: 'tee', topC: o.dres[0], bot: 'shorts', botC: o.dres[1], bag: null, hat: null, scarf: null, gloves: null });
       const ip = toImg(x, y, z), s1 = toImg(x + (o.dx || 0), y + (o.dy || 0), z), X = view.ox + ip[0] * view.sx, Y = view.oy + ip[1] * view.sx;
       ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(X - 2.5 * u, Y - 0.6 * u, 5 * u, Math.max(1, u));
       ctx.drawImage(personSprite(f, key, s1[1] < ip[1], s1[0] < ip[0], o.frame || 0, Math.min(4, Math.round(state.night * 5)), false), X - (PCX + 1.5) * u, Y - (PBASE + 2) * u, (PGW + 2) * u, (PGH + 2) * u);

@@ -1,5 +1,7 @@
 # jednotlivé stromy mimo les z ortofota ČÚZK (CC BY 4.0) po 0,2 m/px; laser (build/dmp/*.laz, třída 5 nad terénem) jen pomáhá:
 # DMP 1G je z let 2009–2013, snímek je novější, takže o tom, kde strom je a jak je široký, rozhoduje snímek
+# (kromě luk a pastvin, kde snímek bere tmavší trávu za koruny: tam strom musí mít v místě koruny vegetaci aspoň 2,5 m podle
+# povrchu DMP OK z leteckých snímků minus terén DMR 5G s posunem z dmp_vysky.py; laser jen když DMP OK pro místo chybí)
 # -> assets/stromy_orto.json: [[lat, lon, výška m, jehličnan 0/1, poloměr koruny m], …]; prep.py je přidá mimo les
 # stahuje jen dlaždice 300 × 300 m se zástavbou do build/orto_stromy/ (cache, po přerušení pokračuje)
 # jehličnan / listnáč: z archivního ortofota snímaného bez listí (build/orto_bezlisti/), jinak odhadem z barvy
@@ -9,6 +11,7 @@ sys.path.insert(0, '.')
 from nastroje.orto import snimkovani
 import numpy as np
 from scipy import ndimage as nd
+from scipy.spatial import cKDTree
 
 M = 0.2                                   # m/px ortofota (snímek ČÚZK má ~0,2 m, větší rozlišení už nic nepřidá)
 UA = 'izomapa-stromy/1.0'
@@ -139,6 +142,68 @@ def _polygony(geo):
     return ex, bld
 
 
+def _louky(geo):
+    """louky a pastviny ZABAGED (trvalý travní porost) bez okraje 3 m: tmavší skvrny trávy tam vypadají jako koruny"""
+    import shapely
+    if not os.path.exists('assets/zabaged.json'): return None
+    ring = lambda q: [geo.to_local(lo, la) for la, lo in q]
+    g = shapely.union_all([shapely.Polygon(ring(r[0]), [ring(q) for q in r[1:]]).buffer(0).buffer(-3)
+                           for r in json.load(open('assets/zabaged.json', encoding='utf-8')).get('ttp', [])])
+    if g.is_empty: return None
+    shapely.prepare(g); return g
+
+
+LOUKA_MIN_V = 2.5   # m vegetace nad terénem, od které strom na louce zůstane
+
+
+def rozhodni_louku(ok, hl, laser_kryje):
+    """strom na louce nebo pastvině: (zůstane?, zdroj rozhodnutí 'dmpok' | 'laser' | None). ok = výška vegetace z DMP OK − DMR 5G
+    v místě koruny (None = DMP OK tam chybí), hl = výška z laseru DMP 1G (None = žádný bod vegetace ≥ 2,5 m), laser_kryje = laser
+    má v okolí aspoň nějaké body. Bez obojího rozhoduje snímek jako jinde"""
+    if ok is not None: return ok >= LOUKA_MIN_V, 'dmpok'
+    if laser_kryje: return hl is not None, 'laser'
+    return True, None
+
+
+class VegetaceOK:
+    """výška vegetace v koruně: 90. percentil DMP OK (rastr 0,5 m) − posun listu − nejbližší bod DMR 5G (do 5 m); listy a
+    jejich terén se čtou líně (nejvýš 6 v paměti). None = DMP OK nebo terén v místě chybí"""
+    def __init__(self, geo):
+        from nastroje import dmpok
+        from pyproj import Transformer
+        from PIL import Image
+        self.geo, self.dmpok = geo, dmpok; self.T = Transformer.from_crs(4326, 5514, always_xy=True); self.cache = {}
+        self.posuny = json.load(open('build/dmpok/posuny.json')) if os.path.exists('build/dmpok/posuny.json') else {}
+        self.listy = {}
+        for f in sorted(glob.glob('build/dmpok/*.tif')):
+            with open(f[:-3] + 'tfw') as w: t = [float(x) for x in w]
+            with Image.open(f) as im: sx, sy = im.size
+            self.listy[f] = (t[4] - t[0] / 2, t[5] - t[3] / 2 - sy * t[0], t[4] - t[0] / 2 + sx * t[0], t[5] - t[3] / 2)
+
+    def __bool__(self): return bool(self.listy)
+
+    def _list(self, f):
+        if f not in self.cache:
+            if len(self.cache) >= 6: self.cache.pop(next(iter(self.cache)))
+            n = os.path.basename(f)[:-4]; zf = f'build/dmr/{n}.laz'
+            zem = self.dmpok.laz(zf) if os.path.exists(zf) else None
+            self.cache[f] = (self.dmpok.rastr(f), cKDTree(zem[:, :2]) if zem is not None and len(zem) else None, zem,
+                             self.posuny.get(n, self.dmpok.POSUN_VYCHOZI))
+        return self.cache[f]
+
+    def vyska(self, x, y, r):
+        lon, lat = self.geo.to_lonlat(x, y); X, Y = self.T.transform(lon, lat)
+        f = next((f for f, (a, b, c, d) in self.listy.items() if a <= X < c and b <= Y < d), None)
+        if f is None: return None
+        rastr, kz, zem, po = self._list(f)
+        if kz is None: return None
+        rr = max(r, 1.5); g = np.arange(-rr, rr + 0.01, 0.5); gx, gy = np.meshgrid(g, g); m = gx ** 2 + gy ** 2 <= rr * rr
+        px, py = X + gx[m], Y + gy[m]
+        d, k = kz.query(np.c_[px, py], distance_upper_bound=5)
+        ok = np.isfinite(d); dz = self.dmpok.vzorky(rastr, px, py)[ok] - zem[k[ok], 2] - po; dz = dz[np.isfinite(dz)]
+        return float(np.percentile(dz, 90)) if len(dz) >= 5 else None
+
+
 def _vyjimky(ex, tree, x0, y1, w, h):
     """maska dlaždice (levý horní roh x0, y1), kde stromy nehledat; okraj 0,4 m (okap budovy)"""
     import shapely
@@ -170,7 +235,7 @@ def vyska_nad_terenem(g, v):
 def _laser(geo):
     """body vegetace (třída 5) s výškou nad terénem; terén = lineární prolnutí bodů třídy 2.
     -> ((x, y, výška) vegetace, (x, y) země) v místních m. Laser je zřejmě bez listí (v Doksech pod polovinou korun
-    z ortofota jen body země), takže strom nevyřazuje; jen jehličnan bez bodů vegetace vrátí na listnáč (jehlicnan_laser)"""
+    z ortofota jen body země), takže strom nevyřazuje (kromě luk, viz main); jen jehličnan bez bodů vegetace vrátí na listnáč (jehlicnan_laser)"""
     import laspy
     from pyproj import Transformer
     fs = sorted(glob.glob('build/dmp/*.laz'))
@@ -233,10 +298,15 @@ def main():
     las, zem = _laser(geo) or (None, None)
     kd = cKDTree(las[:, :2]) if las is not None else None; kz = cKDTree(zem) if zem is not None else None
     # laser je starší než oba snímky: strom nepřidá ani neubere, výšku dává jen v mezích koruny ze snímku (vyska)
-    # a jehličnan ze snímku může jen vrátit na listnáč (jehlicnan_laser)
+    # a jehličnan ze snímku může jen vrátit na listnáč (jehlicnan_laser). Výjimka jsou louky a pastviny: tam vezme jen
+    # strom, který vidí i laser (v Doksech má laser 37 % stromů celkem, ale jen 7 % stromů na loukách: zbytek je tráva)
+    ok_veg = VegetaceOK(geo)
+    louky = _louky(geo) if kd is not None or ok_veg else None
+    if louky is not None: print('louky a pastviny: strom zůstane s vegetací ≥', LOUKA_MIN_V, 'm podle DMP OK',
+                                 '(laser jen kde DMP OK chybí)' if ok_veg else '(build/dmpok chybí, jen laser DMP 1G)', flush=True)
     print('laser DMP 1G (skenováno 2009–2013, datum listu ČÚZK neuvádí)', 0 if las is None else len(las), 'bodů vegetace:',
           'výška stromu v mezích koruny ze snímku, jehličnan jen potvrzuje', flush=True)
-    have = set(tiles); out = []
+    have = set(tiles); out = []; vynech = {'dmpok': 0, 'laser': 0}
     for tx, ty in tiles:
         a = _soubor(geo, X0, Y1, W, H, tx, ty)
         if a is None: continue
@@ -260,17 +330,23 @@ def main():
                 ii, jj = np.mgrid[i0:i1, j0:j1]
                 con = jehlicnan(bl[i0:i1, j0:j1][np.hypot(ii - i, jj - j) <= q])
             x, y = X0 + (tx + j + 0.5) * M, Y1 - (ty + i + 0.5) * M
-            hl = None
+            hl = None; laser_kryje = False
             if kd is not None:
                 k = kd.query_ball_point((x, y), max(r, 2.5))
                 if k: hl = float(las[k, 2].max())
                 if hl is not None and hl < 2.5: hl = None
-                con = jehlicnan_laser(con, len(k), len(kz.query_ball_point((x, y), max(r, 2.5))))
+                nz = len(kz.query_ball_point((x, y), max(r, 2.5)))
+                # mimo laser (nestažený list, žádný bod do 30 m) rozhoduje snímek jako jinde; řídká místa uvnitř listu ne
+                laser_kryje = bool(k or nz or kz.query_ball_point((x, y), 30, return_length=True))
+                con = jehlicnan_laser(con, len(k), nz)
+            if louky is not None and louky.contains(shapely.Point(x, y)):
+                zustane, zdroj = rozhodni_louku(ok_veg.vyska(x, y, r) if ok_veg else None, hl, laser_kryje)
+                if not zustane: vynech[zdroj] += 1; continue
             lo, la = geo.to_lonlat(x, y)
             out.append([round(float(la), 6), round(float(lo), 6), vyska(r, con, hl), int(con), round(r, 1)])
         print('dlaždice', tx, ty, 'stromů', len(out), flush=True)
     json.dump(out, open('assets/stromy_orto.json', 'w'), separators=(',', ':'))
-    print('stromů', len(out), 'jehličnanů', sum(t[3] for t in out))
+    print('stromů', len(out), 'jehličnanů', sum(t[3] for t in out), 'vynecháno na loukách: podle DMP OK', vynech['dmpok'], 'podle laseru (DMP OK chybí)', vynech['laser'])
 
 
 if __name__ == '__main__':

@@ -91,7 +91,11 @@ if __name__ == '__main__':
                 if K.zelen(a[:, :2]): zdroj = 'laser pod stromy' if lm is not None else 'pod stromy'
         if lm is not None and (zdroj == 'laser pod stromy' or med is None): zdroj, n_, med, p90 = 'laser', len(c), lm, l9
         res[ids[k]] = [round(area), n_, med, p90, r['num_floors'], round(r['height'], 1) if r['height'] else None, r['class'], round(cen.y, 6), round(cen.x, 6), zdroj, lm, l9]
-    if '--znovu' in sys.argv: res = json.load(open('build/dmp_vysky.json'))
+    if '--znovu' in sys.argv:
+        res = json.load(open('build/dmp_vysky.json'))
+        if any(len(v) < 10 for v in res.values()):   # 9 sloupců = měření ze starší verze, jen z laseru DMP 1G
+            print('pozor: build/dmp_vysky.json je ze starší verze (jen laser DMP 1G), --znovu ho jen přehodnotí; '
+                  'výšky z DMP OK: python dmp_fetch.py a python dmp_vysky.py bez --znovu', file=sys.stderr)
     json.dump(res, open('build/dmp_vysky.json', 'w'))
     st = {}
     for v in res.values(): z = v[9] if len(v) > 9 else 'laser'; st[z] = st.get(z, 0) + 1

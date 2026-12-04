@@ -253,16 +253,29 @@ přepíše pro jiný hosting.
    `cp hlaseni/wrangler.example.jsonc wrangler.jsonc`, doplňte název a `npx wrangler d1 create izomapa-hlaseni`
    (vypíše `database_id`, to patří do `wrangler.jsonc`).
 3. `npx wrangler d1 migrations apply izomapa-hlaseni --remote`
-4. `npx wrangler secret put ADMIN_PASSWORD` (heslo do administrace) a `npx wrangler deploy`.
+4. `npx wrangler secret put ADMIN_PASSWORD` (heslo do administrace), `npx wrangler secret put SALT` (dlouhý náhodný řetězec, viz níž) a `npx wrangler deploy`.
 
 Ukládá se jen text hlášení, místo na mapě a otisk (hash) IP adresy kvůli limitu 3 hlášení za hodinu, ne IP samotná
 (IPv6 po celých /64; otisk pro limit starší než hodina se smaže při dalším přijatém hlášení, zůstává jen denní otisk proti dvojímu nahlášení).
 Bez `"hlaseni": true` se tlačítko nezobrazí a web zůstane čistě statický.
 
-**Před ostrým provozem nastavte ještě `SALT`:** `npx wrangler secret put SALT` (libovolný dlouhý náhodný řetězec).
-Bez něj se k otisku IP přidává veřejně známá výchozí „sůl“ z kódu a z otisku pak jde IP adresa zpětně dopočítat,
-kdyby databáze unikla. Před spamem chrání jen limit 3 hlášení za hodinu na IP adresu (`worker.js` umí i Cloudflare
+**Nastavte ještě `SALT`:** `npx wrangler secret put SALT` (libovolný dlouhý náhodný řetězec; lokálně v `.dev.vars`).
+Bez něj server hlášení nepřijme: z otisku IP se solí známou z kódu by šla IP adresa zpětně dopočítat, kdyby databáze unikla.
+Starší verze bez `SALT` fungovala s výchozí solí z kódu: po aktualizaci ho nastavte, jinak mapa na každé hlášení odpoví,
+že ho teď nejde přijmout. Před spamem chrání jen limit 3 hlášení za hodinu na IP adresu (`worker.js` umí i Cloudflare
 Turnstile přes `TURNSTILE_SECRET`, ale formulář v mapě zatím token neposílá, takže ho nezapínejte).
+
+### Anonymní statistika návštěv (volitelné)
+
+Na stejném serveru jde zapnout i souhrnnou statistiku: `"statistika": true` v `mesto.json` a `build_html.py`.
+Mapa pak počítá, kolik lidí přišlo, z jakého zařízení a v kolik hodin, co si prohlížejí, na co klikají a co hledají,
+a součty jedné návštěvy pošle při odchodu na `/api/stat`. Neukládá cookies, ID návštěvníka ani IP adresu.
+Tabulku přidá migrace `hlaseni/migrations/0002_stat.sql` (krok 3 výše, `migrations apply` ji u běžícího serveru doplní),
+přehled chrání stejné heslo `ADMIN_PASSWORD`. Přehled otevřete na mapě s `#heat=30` na konci adresy (počet dní, `0` = vše):
+heatmapa kliků nebo pohledu a panel se souhrny.
+Server přijme jen známé souhrny v pevném tvaru, jen z vlastní adresy mapy (`Origin`) a nejvýš 20 000 zápisů za den.
+Adresy z hledání a budovy bez jména se ukládají jen jako druh, ne konkrétně. Endpoint běží, kdykoli je navázaná databáze `DB`,
+i bez `"statistika": true`; proti zahlcení pomůže pravidlo Rate limiting v Cloudflare na `/api/stat`.
 
 ## Známé pasti
 
