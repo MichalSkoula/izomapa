@@ -1,4 +1,4 @@
-/* Sponzoři ("sponzori" v mesto.json, build_html.py): na počítači rámeček vpravo nahoře ve stylu panelu, na telefonu rozbalovací sekce pod O projektu. */
+/* Sponzoři ("sponzori" v mesto.json, build_html.py): na počítači rámeček vpravo nahoře ve stylu panelu, na telefonu (na výšku i na šířku) rozbalovací sekce pod O projektu. */
 .sponzori {
   position: fixed; z-index: 3;
   top: calc(env(safe-area-inset-top, 0px) + 16px);
@@ -15,7 +15,7 @@
 .sp-popis { display: block; color: var(--muted); font-size: .8rem; line-height: 1.35; }
 .sponzori .sp-popis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* v rámečku na jeden řádek */
 .sponzori-panel { display: none; }
-@media (max-width: 640px) {
+@media (max-width: 640px), (max-height: 500px) {   /* telefon na výšku i na šířku (jako 40-mobil.css) */
   .sponzori { display: none; }
   .sponzori-panel { display: block; }
   .about.sponzori-panel ul { list-style: none; margin: 8px 0 0; padding-left: 0; font-size: .9rem; line-height: 1.6; }
