@@ -81,7 +81,9 @@
     onInit(api) {
       const D = api.getPluginData(ID);
       if (!D || !(D.kempy || []).length) return;
-      api.addTrees?.(D.stromy);                               // koruny v kempu a kolem: stany se za nimi schovají
+      // koruny v kempu a kolem (stany se za nimi schovají) jsou v souborech po čtvercích a stahují se, až je kemp vidět zblízka
+      const maStromy = new Set();
+      const stromy = (K) => { for (const k of K.st || []) if (!maStromy.has(k)) { maStromy.add(k); fetch(`doplnky/${ID}/stromy_${k}.json?${D.stromy[k]}`).then((r) => (r.ok ? r.json() : [])).then(api.addTrees).catch(() => {}); } };
       const toImg = api.toImg, gz = api.gz;
       const O3 = toImg(0, 0, 0), col3 = (x, y, z) => { const p = toImg(x, y, z); return [p[0] - O3[0], p[1] - O3[1]]; };
       // směr ke kameře: nulový vektor promítání (toImg je lineární), nahoru kladný
@@ -171,6 +173,7 @@
         for (const C of camps) {
           const c = toImg(C.c[0], C.c[1], gz(C.c[0], C.c[1]));
           if (!view.vis(c[0], c[1], C.r / 0.2 * sx + 80)) continue;
+          stromy(C);
           const P = plan(C, view.season, day);
           for (const u of P.units) {
             if (view.eco && (u.sd & 1)) continue;             // úsporný režim: polovina míst (auto se stanem spolu)

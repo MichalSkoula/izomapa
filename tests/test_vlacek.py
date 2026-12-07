@@ -55,7 +55,7 @@ class TestVlacek(unittest.TestCase):
         self.assertGreaterEqual(100 / (kf[-1][0] - kf[0][0]), 0.7 * v - 1e-9)
 
     def test_postav_okruh(self):
-        out = H.postav(data(), RovnyGraf(), to_xy, to_ll)
+        out = H.postav(data(), RovnyGraf(), to_xy)
         # okruh A-B-C-A po silnici; kus od bodu zastávky k silnici (5 m) se zahodí
         self.assertAlmostEqual(out['L'], 4000.0, delta=0.01)
         self.assertEqual(out['t0'], 36000)
@@ -64,23 +64,52 @@ class TestVlacek(unittest.TestCase):
         self.assertTrue(all(0 <= t < out['P'] for t, _ in kf))
         self.assertEqual([t for t, _ in kf], sorted(t for t, _ in kf))
         self.assertAlmostEqual(kf[-1][1], out['L'], delta=1)          # zpáteční jízda končí na konci okruhu
-        self.assertEqual(len(out['trasa']), 4)                         # A, B, C, A bez bodu mimo silnici
+        self.assertEqual(len(out['trasa']), 3)                         # A, C, A: bez bodu mimo silnici a bez bodu B (leží na přímce)
+        self.assertNotIn('trasa_ll', out)
+
+    def test_zjednoduseni_drzi_polohu(self):
+        # zatáčka po 1 m s body na přímce: okruh se zjednoduší a zaokrouhlí na 0,1 m, ale zastávka uprostřed a konec okruhu
+        # (klíčové body kf) zůstanou na čáře do 0,2 m od původní polohy
+        R, line = 300.0, [(float(x), 0.0) for x in range(0, 500)]
+        line += [(500 + R * math.sin(a / R), R - R * math.cos(a / R)) for a in range(1, int(R * math.pi / 2))]
+        line += [(500 + R, R + y) for y in range(1, 400)]
+        d = [0.0]
+        for a, b in zip(line, line[1:]): d.append(d[-1] + math.dist(a, b))
+        mid = 600                                                       # zastávka B v zatáčce
+
+        class Graf:
+            fails = 0
+            def path(self, pts): return [(0.0, -1.0)] + line, [1.0, d[mid] + 1.0, d[-1] + 1.0]   # první bod zahodí hook (zastávka mimo silnici)
+
+        raw = data(smery=[{'zastavky': [0, 1, 2], 'jizdy': [['10:00', '10:10', '10:20']]}])
+        out = H.postav(raw, Graf(), to_xy)
+        P = out['trasa']
+        self.assertLess(len(P), len(line) / 5)
+        cum = [0.0]
+        for a, b in zip(P, P[1:]): cum.append(cum[-1] + math.dist(a, b))
+        self.assertAlmostEqual(cum[-1], out['L'], delta=0.1)
+        def na(s):
+            i = next((k for k in range(len(cum) - 1) if cum[k + 1] >= s), len(cum) - 2)
+            f = (s - cum[i]) / ((cum[i + 1] - cum[i]) or 1)
+            return [P[i][q] + (P[i + 1][q] - P[i][q]) * f for q in (0, 1)]
+        for cil in (line[0], line[mid], line[-1]):
+            self.assertLess(min(math.dist(na(s), cil) for _, s in out['kf']), 0.2, cil)
 
     def test_spatny_pocet_casu(self):
         raw = data()
         raw['smery'][0]['jizdy'][0] = ['10:00', '10:04']
         with self.assertRaises(ValueError):
-            H.postav(raw, RovnyGraf(), to_xy, to_ll)
+            H.postav(raw, RovnyGraf(), to_xy)
 
     def test_neuplna_data(self):
-        self.assertIsNone(H.postav({'zastavky': [], 'smery': []}, RovnyGraf(), to_xy, to_ll))
+        self.assertIsNone(H.postav({'zastavky': [], 'smery': []}, RovnyGraf(), to_xy))
 
     def test_ukazka(self):
         raw = json.loads((ROOT / 'priklady/vlacek.sample.json').read_text(encoding='utf-8'))
         self.assertTrue(raw['url'].startswith('https://'))
         for s in raw['smery']:
             for j in s['jizdy']: self.assertEqual(len(j), len(s['zastavky']))
-        out = H.postav(raw, RovnyGraf(), lambda la, lo: (lo * 71000, la * 111320), lambda x, y: (y / 111320, x / 71000))
+        out = H.postav(raw, RovnyGraf(), lambda la, lo: (lo * 71000, la * 111320))
         self.assertEqual(out['P'], 153 * 60)
 
     def test_pres_budovy(self):
@@ -107,11 +136,10 @@ class TestVlacek(unittest.TestCase):
         z = raw['zastavky'][0]
         if math.dist((z['lat'], z['lon']), (geo.LAT0, geo.LON0)) > 0.2: self.skipTest('ukázka je z jiného města')
         out = H.postav(raw, road_route.Graph(str(ROOT / 'data_all/segment.parquet')),
-                       lambda la, lo: tuple(float(q) for q in geo.to_local(lo, la)),
-                       lambda x, y: tuple(float(q) for q in geo.to_lonlat(x, y))[::-1])
+                       lambda la, lo: tuple(float(q) for q in geo.to_local(lo, la)))
         B = H.budovy_xy(ROOT, lambda la, lo: geo.to_local(lo, la))
         self.assertTrue(B)
-        self.assertEqual(H.pres_budovy([geo.to_local(lo, la) for la, lo in out['trasa']], B), [])
+        self.assertEqual(H.pres_budovy(out['trasa'], B), [])
 
 
 if __name__ == '__main__':

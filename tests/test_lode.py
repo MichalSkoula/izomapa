@@ -48,6 +48,28 @@ class HookTest(unittest.TestCase):
         self.assertEqual(sorted(t[:2] for t in out), [[2, 3], [20, 0], [110, 0]])   # strom x 98 je v čtverci (1, 0) jen v pásu souseda
         self.assertEqual(next(t for t in out if t[0] == 2), [2, 3, 1.0, 12, 0, 0])
 
+    def test_stromy_po_ctvercich_a_kmeny_v_datech(self):
+        # falešný geo: dva čtverce po 200 m (half 100), pláž 10 × 10 m u počátku; strom na pláži (kmen), 20 m od ní (jen koruna), v druhém čtverci daleko
+        import sys
+        import types
+        with tempfile.TemporaryDirectory() as d:
+            for i, T in enumerate([[[2.04, 3.0, 1.0, 12, 0, 0], [20, 0, 1.0, 8, 0, 0]], [[90, 90, 1.0, 9, 0, 0]]]):
+                Path(d, f'c{i}').mkdir()
+                Path(d, f'c{i}', 'scene.json').write_text(json.dumps({'trees': T}), encoding='utf-8')
+            geo = types.SimpleNamespace(to_local=lambda lon, lat: (lon, lat), CHUNKS={(0, 0): 1, (1, 0): 1}, HALF=100.0,
+                                        chunk_dir=lambda c: f'{d}/c{c[0]}', chunk_center=lambda c: (c[0] * 200.0, 0.0))
+            f = Path(d) / 'lode.json'
+            f.write_text(json.dumps({'voda': SAMPLE['voda'], 'plaze': [{'q': [[-5, -5], [-5, 5], [5, 5], [5, -5]]}]}), encoding='utf-8')
+            sys.modules['geo'] = geo
+            try:
+                out = hook.build_overlay({'data_file': f, 'build_dir': d, 'site_dir': Path(d, 'site'), 'plugin_id': 'lode'})
+            finally:
+                del sys.modules['geo']
+            self.assertEqual(out['kmeny'], [[2.0, 3.0]])                  # jen strom na pláži (+ 2 m), zaokrouhlený na 0,1 m
+            self.assertEqual(list(out['stromy']), ['0_0'])                 # čtverec (1, 0) je mimo pláž + okraj: bez souboru
+            self.assertEqual(out['plaze'][0]['st'], ['0_0'])
+            self.assertEqual(len(json.loads(Path(d, 'site/doplnky/lode/stromy_0_0.json').read_text())), 2)
+
     def test_bez_souboru_nebo_vody_se_vypne(self):
         self.assertFalse(run(None))
         self.assertFalse(run({'parniky': []}))

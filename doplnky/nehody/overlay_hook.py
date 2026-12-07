@@ -6,6 +6,7 @@ zraněných, usmrcených, roky]. Místo dál než 25 m od silnice, na mostě neb
 Samokontrola: python doplnky/nehody/overlay_hook.py"""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -98,29 +99,41 @@ def build_overlay(ctx: dict[str, Any]) -> dict[str, Any] | bool:
         budovy = list(shapely.make_valid(shapely.transform(G, lambda c: np.column_stack(to_xy(c[:, 1], c[:, 0])))))
     bstrom = shapely.STRtree(budovy) if budovy else None
     import numpy as np
-    TR = []                                        # stromy čtverců bez pásu sousedů, stejný tvar jako z overlay.py (stejná kresba a zakrytí)
+    TR, TC = [], []                                # TC = klíč čtverce stromu; stromy čtverců bez pásu sousedů, stejný tvar jako z overlay.py (stejná kresba a zakrytí)
     for c in geo.CHUNKS:
         f = Path(geo.chunk_dir(c), 'scene.json')
         if not f.is_file(): continue
         sc, (ox, oy) = json.loads(f.read_text(encoding='utf-8')), geo.chunk_center(c)
         bor = any(t[4] == 2 for t in sc['trees'] if len(t) < 6 or t[5] != 2)   # jako v overlay.py: s borovicí jsou ostatní jehličnany smrky (3)
-        TR += [[round(t[0] + ox, 2), round(t[1] + oy, 2), round(t[2], 1), t[3], 3 if bor and t[4] == 1 else t[4], t[5] if len(t) > 5 else 0, *t[6:7]]
-               for t in sc['trees'] if (len(t) < 6 or t[5] != 2) and abs(t[0]) <= geo.HALF and abs(t[1]) <= geo.HALF]
+        tr = [[round(t[0] + ox, 2), round(t[1] + oy, 2), round(t[2], 1), t[3], 3 if bor and t[4] == 1 else t[4], t[5] if len(t) > 5 else 0, *t[6:7]]
+              for t in sc['trees'] if (len(t) < 6 or t[5] != 2) and abs(t[0]) <= geo.HALF and abs(t[1]) <= geo.HALF]
+        TR += tr
+        TC += [f'{c[0]}_{c[1]}'] * len(tr)
     T = np.array([t[:2] for t in TR], float).reshape(-1, 2)
-    out, vyn, stromy = [], 0, set()
+    out, vyn, stromy, st = [], 0, set(), []
     for m in shluky(raw['nehody'], to_xy):
         if geo.chunk_of(m['x'], m['y']) not in geo.CHUNKS: vyn += 1; continue
         okoli = [budovy[i] for i in bstrom.query(shapely.Point(m['x'], m['y']).buffer(R_SNAP + DELKA))] if bstrom else []
         k = prichyt(m, sil, strom, okoli, T[(abs(T[:, 0] - m['x']) < R_SNAP + DELKA) & (abs(T[:, 1] - m['y']) < R_SNAP + DELKA)])
         if k is None: vyn += 1; continue
         out.append([*k, m['n'], m['druhy'], m['zraneni'], m['usmrceni'], sorted(m['roky'])])
-        stromy.update(np.flatnonzero(np.hypot(T[:, 0] - k[0], T[:, 1] - k[1]) < 30).tolist())   # stromy u scény (data čtverců mají jen stromy u cest): policista za korunou se schová
+        blizke = np.flatnonzero(np.hypot(T[:, 0] - k[0], T[:, 1] - k[1]) < 30).tolist()   # stromy u scény (data čtverců mají jen stromy u cest): policista za korunou se schová
+        stromy.update(blizke)
+        st.append(sorted({TC[i] for i in blizke}))                       # čtverce, jejichž stromy místo potřebuje
     print(f'nehody: {len(raw["nehody"])} nehod -> {len(out)} míst ({sum(q[4] >= 2 for q in out)} s aspoň 2 nehodami), {vyn} vynecháno')
     if not out:
         return False
+    # stromy po čtvercích do site/doplnky/nehody/stromy_<i>_<j>.json (prohlížeč je stáhne, až je místo vidět zblízka), v overlay.json jen otisky
+    cil = Path(ctx['site_dir'], 'doplnky', ctx['plugin_id'])
+    cil.mkdir(parents=True, exist_ok=True)
+    otisky = {}
+    for kc in sorted({TC[i] for i in stromy}):
+        txt = json.dumps([TR[i] for i in sorted(stromy) if TC[i] == kc], separators=(',', ':'))
+        (cil / f'stromy_{kc}.json').write_text(txt, encoding='utf-8')
+        otisky[kc] = hashlib.md5(txt.encode()).hexdigest()[:8]
     return {'mista': out, 'obdobi': raw.get('obdobi', ''), 'zdroj': raw.get('zdroj', 'Policie ČR'),
             'url': u if (u := str(raw.get('url', 'https://policie.gov.cz/statistiky-dopravni-nehodovosti-za-rok-2026'))).startswith(('https://', 'http://')) else '',
-            'najednou': int(raw.get('najednou', 1)), 'sance': float(raw.get('sance', 0.35)), 'stromy': [TR[i] for i in sorted(stromy)]}
+            'najednou': int(raw.get('najednou', 1)), 'sance': float(raw.get('sance', 0.35)), 'stromy': otisky, 'st': st}
 
 
 if __name__ == '__main__':                     # samokontrola: shluk a přichycení na krajnici

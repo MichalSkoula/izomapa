@@ -1154,7 +1154,9 @@ function pamModely(W, R, X) {
     pushQuad(L, A(x0 + nx, y0 + ny, z0 + H1), A(x1 + nx, y1 + ny, z1 + H1), A(x1 - nx, y1 - ny, z1 + H1), A(x0 - nx, y0 - ny, z0 + H1), col.map((v) => v * 1.15), aw);
     for (let d = 0; d < len; d += 9) { const t = d / len; pushBox(L, frameAt(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t, 0), -0.15, 0.15, -0.15, 0.15, -0.3, H0, [0.33, 0.24, 0.20], [0, 1, 0, 0]); }
   }
-  // koleje (prep: scene.lines.rail, osa s terénem; štěrkové lože je v textuře): betonové pražce po 0,6 m a dvě kolejnice (rozchod 1435 mm)
+  // koleje (prep: scene.lines.rail, osa s terénem; štěrkové lože je v textuře): betonové pražce po 0,6 m a dvě kolejnice (rozchod 1435 mm);
+  // kolej(pl) kreslí totéž i na železničních mostovkách (osa mostu s výškou mostovky)
+  let kolej;
   {
     const band = (x0, y0, z0, x1, y1, z1, w, b, t0, t1, col) => {   // svislý pás podél úseku od výšky b do t nad osou (stojina kolejnice)
       const len = Math.hypot(x1 - x0, y1 - y0), nx = -(y1 - y0) / len * w / 2, ny = (x1 - x0) / len * w / 2, aw = [0, 1, 1, 0], A = tv;
@@ -1162,7 +1164,7 @@ function pamModely(W, R, X) {
       pushQuad(L, A(x1 - nx, y1 - ny, z1 + b), A(x0 - nx, y0 - ny, z0 + b), A(x0 - nx, y0 - ny, z0 + t0), A(x1 - nx, y1 - ny, z1 + t1), col, aw);
     };
     const SLP = SEASON_ID === 3 ? [0.84, 0.86, 0.90] : [0.60, 0.58, 0.55], RW = [0.27, 0.25, 0.24], RT = SEASON_ID === 3 ? [0.62, 0.63, 0.66] : [0.74, 0.72, 0.68];
-    for (const pl of scene.lines.rail || []) {
+    kolej = (pl) => {
       let d0 = 0.3;                                    // pražce navazují přes body osy
       if (pl.length > 1) {                             // fáze z absolutní polohy, ať pražce navazují i přes hranu čtverce
         const ax = pl[0][0] + OFFX, ay = pl[0][1] + OFFY, bx = pl[1][0] + OFFX, by = pl[1][1] + OFFY, l = Math.hypot(bx - ax, by - ay) || 1;
@@ -1182,7 +1184,8 @@ function pamModely(W, R, X) {
             A(x1 + ox + uy * q, y1 + oy - ux * q, z1 + 0.265), A(x1 + ox - uy * q, y1 + oy + ux * q, z1 + 0.265), RT, [0, 0, 0, 0]);   // lesklá hlava
         }
       }
-    }
+    };
+    for (const pl of scene.lines.rail || []) kolej(pl);
   }
   // mosty a lávky (prep: scene.bridges, body [x, y, mostovka, terén]): souvislý pás (společné rohy na spojích, vyhlazená výška),
   // nad terénem most s boky, zábradlím a pilíři, nízko nad terénem zemní násyp
@@ -1228,6 +1231,7 @@ function pamModely(W, R, X) {
       const [ex_, ey_, ez, eg] = P[i], u = U[sg < 0 ? 0 : U.length - 1], m = M[i];
       if (ez - eg > 0.3) slope(ex_ + m[0] * hw, ey_ + m[1] * hw, ez, eg, ex_ - m[0] * hw, ey_ - m[1] * hw, ez, eg, [u[0] * sg, u[1] * sg], [u[0] * sg, u[1] * sg]);
     }
+    if (rail) kolej(P);                                                                                                                // pražce a kolejnice jako na zemi
     let run = 0, nextPier = 18;
     for (let i = 0; i < P.length - 1; i++) {
       const [x0, y0, z0, g0] = P[i], [x1, y1, z1, g1] = P[i + 1], [ux, uy, len] = U[i];
@@ -1237,11 +1241,6 @@ function pamModely(W, R, X) {
         const t0 = d / len, t1 = Math.min(1, (d + 3) / len), q = 0.12;
         const ax = x0 + (x1 - x0) * t0, ay = y0 + (y1 - y0) * t0, az = z0 + (z1 - z0) * t0 + 0.03, bx = x0 + (x1 - x0) * t1, by = y0 + (y1 - y0) * t1, bz = z0 + (z1 - z0) * t1 + 0.03;
         pushQuad(L, A(ax - uy * q, ay + ux * q, az), A(ax + uy * q, ay - ux * q, az), A(bx + uy * q, by - ux * q, bz), A(bx - uy * q, by + ux * q, bz), [0.92, 0.92, 0.88], [0, 0, 0, 0]);
-      }
-      if (rail) for (const o of [-0.75, 0.75]) {
-        const k0 = o / hw, k1 = o / hw;
-        pushQuad(L, A(x0 + n0[0] * k0 - uy * 0.07, y0 + n0[1] * k0 + ux * 0.07, z0 + 0.12), A(x0 + n0[0] * k0 + uy * 0.07, y0 + n0[1] * k0 - ux * 0.07, z0 + 0.12),
-          A(x1 + n1[0] * k1 + uy * 0.07, y1 + n1[1] * k1 - ux * 0.07, z1 + 0.12), A(x1 + n1[0] * k1 - uy * 0.07, y1 + n1[1] * k1 + ux * 0.07, z1 + 0.12), [0.30, 0.29, 0.28], [0, 0, 0, 0]);
       }
       const ext = [1, -1].map((sg) => !covered(bi, (x0 + x1) / 2 + (n0[0] + n1[0]) / 2 * sg * (1 + 0.5 / hw), (y0 + y1) / 2 + (n0[1] + n1[1]) / 2 * sg * (1 + 0.5 / hw), (z0 + z1) / 2));   // volná hrana?
       if (Math.max(z0 - g0, z1 - g1) < (br.wtr ? 0.32 : EMB)) {                                                                         // násyp (u mostů přes vodu jen konce)

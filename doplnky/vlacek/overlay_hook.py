@@ -1,7 +1,7 @@
 """Výletní vláček (doplněk): trasa po silnicích přes zastávky a časy jízdy podle jízdního řádu (assets/doplnky/vlacek.json).
 
 Všechny směry se spojí do jednoho okruhu (tam a zpět), trasa mezi zastávkami se dopočítá po silnicích
-z Overture (road_route.Graph, stejně jako trasy autobusů bez shapes.txt). Prohlížeč dostane okruh [lat, lon], jeho délku
+z Overture (road_route.Graph, stejně jako trasy autobusů bez shapes.txt). Prohlížeč dostane okruh ve světových metrech [x, y] (zaokrouhlený na 0,1 m, body na přímce vypuštěné), jeho délku
 a „klíčové body“ jedné otočky [čas s od půlnoci, vzdálenost po okruhu m]; mezi nimi jen interpoluje.
 """
 from __future__ import annotations
@@ -36,9 +36,27 @@ def jizda(d: list[float], T: list[int], v: float, vmax: float, stani: float) -> 
     return kf
 
 
-def postav(raw: dict[str, Any], graf: Any, to_xy: Callable, to_ll: Callable) -> dict[str, Any] | None:
+def zjednoduš(line: list, tol: float = 0.1) -> list[int]:
+    """indexy bodů, které zůstanou po vypuštění bodů na přímce (Douglas-Peucker, odchylka nejvýš tol m; konce zůstanou).
+    Vlastní, ne shapely: okruh jede po stejných silnicích tam a zpět, takže body se opakují a shapely by je nešlo spárovat s původními indexy."""
+    import numpy as np
+    P = np.asarray(line, float)
+    keep, stack = {0, len(P) - 1}, [(0, len(P) - 1)]
+    while stack:
+        i, j = stack.pop()
+        if j - i < 2: continue
+        d = P[j] - P[i]
+        n = math.hypot(*d)
+        r = P[i + 1:j] - P[i]
+        dist = np.abs(d[0] * r[:, 1] - d[1] * r[:, 0]) / n if n else np.hypot(*r.T)
+        k = int(dist.argmax())
+        if dist[k] > tol: keep.add(i + 1 + k); stack += [(i, i + 1 + k), (i + 1 + k, j)]
+    return sorted(keep)
+
+
+def postav(raw: dict[str, Any], graf: Any, to_xy: Callable) -> dict[str, Any] | None:
     """raw: data z vlacek.json; graf: objekt s path([(x, y)]) -> (čára, vzdálenosti zastávek) jako road_route.Graph;
-    to_xy(lat, lon) -> (x, y) m, to_ll(x, y) -> (lat, lon)."""
+    to_xy(lat, lon) -> (x, y) m (světové souřadnice mapy)."""
     zast, smery = raw.get('zastavky') or [], raw.get('smery') or []
     if len(zast) < 2 or not smery or any(len(s.get('zastavky') or []) < 2 or not s.get('jizdy') for s in smery):
         return None
@@ -66,12 +84,22 @@ def postav(raw: dict[str, Any], graf: Any, to_xy: Callable, to_ll: Callable) -> 
             if P and not t0 <= T[0] < t0 + P: continue          # další otočky jsou stejné posunuté o P
             kf += jizda([dists[i] for i in kde[k]], T, v, vmax, stani)
     kf.sort(key=lambda q: q[0])
+    # okruh bez bodů na přímce a na 0,1 m: vzdálenosti kf se přepočítají na délku nové čáry (bod po bodu podle zachovaných vrcholů),
+    # ať vláček jede po zjednodušené čáře tam, kde by jel po původní (do ~0,2 m)
+    import numpy as np
+    keep = zjednoduš(line)
+    nova = [(round(float(line[i][0]), 1), round(float(line[i][1]), 1)) for i in keep]
+    cum_p = np.concatenate([[0], np.cumsum([math.dist(a, b) for a, b in zip(line, line[1:])])])
+    cum_n = np.concatenate([[0], np.cumsum([math.dist(a, b) for a, b in zip(nova, nova[1:])])])
+    kf = [[t, float(np.interp(q, cum_p[keep] * (L / cum_p[-1]), cum_n))] for t, q in kf]
+    L = float(cum_n[-1])
     if not P: P = int(kf[-1][0] - t0) + 600
     return {
         'nazev': raw.get('nazev', 'Výletní vláček'), 'url': raw.get('url', ''), 'popis': raw.get('popis', ''),
         'obdobi': raw.get('obdobi', ['summer']), 'vagony': int(raw.get('vagony', 3)), 'barvy': raw.get('barvy', {}),
         'zastavky': [{'nazev': z['nazev'], 'lat': z['lat'], 'lon': z['lon']} for z in zast],
-        'trasa': [[round(float(a), 6), round(float(b), 6)] for a, b in (to_ll(x, y) for x, y in line)],
+        '_line': line,                         # nezjednodušená čára pro kontroly v build_overlay, do dat nejde
+        'trasa': [list(q) for q in nova],
         'L': round(L, 1), 't0': t0, 'P': P,
         'kf': [[round(t - t0, 1), round(s, 1)] for t, s in kf],
     }
@@ -109,17 +137,16 @@ def build_overlay(ctx: dict[str, Any]) -> dict[str, Any] | bool:
         return False
     import geo, road_route
     graf = road_route.Graph(str(seg))
-    out = postav(raw, graf, lambda la, lo: tuple(float(q) for q in geo.to_local(lo, la)),
-                 lambda x, y: tuple(float(q) for q in geo.to_lonlat(x, y))[::-1])
+    out = postav(raw, graf, lambda la, lo: tuple(float(q) for q in geo.to_local(lo, la)))
     if not out:
         return False
     if graf.fails: print(f'vláček: {graf.fails} úseků bez cesty po silnici vede rovně, zkontroluj zastávky')
-    tr = out['trasa']                          # kontrola: dlouhý rovný kus = zastávka mimo silnici nebo chybějící silnice
+    tr = out.pop('_line')                      # kontrola: dlouhý rovný kus = zastávka mimo silnici nebo chybějící silnice
     for a, b in zip(tr, tr[1:]):
-        m = math.hypot((b[0] - a[0]) * 111320, (b[1] - a[1]) * 111320 * math.cos(math.radians(a[0])))
+        m = math.dist(a, b)
         if m > 30: print(f'vláček: rovný úsek {m:.0f} m u {a} (mimo silnici?)')
     B = budovy_xy(root, lambda la, lo: geo.to_local(lo, la))
-    for i, m in pres_budovy([geo.to_local(lo, la) for la, lo in tr], B) if B else []:
+    for i, m in pres_budovy(tr, B) if B else []:
         print(f'vláček: trasa vede {m} m přes budovu č. {i} (zastávka nebo silnice v datech?)')
     print(f'vláček: okruh {out["L"] / 1000:.1f} km, {len(out["zastavky"])} zastávek, otočka {out["P"] // 60} min')
     return out

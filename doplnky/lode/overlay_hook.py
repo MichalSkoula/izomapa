@@ -1,6 +1,7 @@
 """Lodě (doplněk): z assets/doplnky/lode.json předá prohlížeči vodní plochu, trasy parníků, půjčovny šlapadel, plachetnice, kajaky, pláže a zimní provoz na ledu (lat/lon)."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -43,5 +44,25 @@ def build_overlay(ctx: dict[str, Any]) -> dict[str, Any] | bool:
     out['parniky'] = [p for p in raw.get('parniky') or [] if len(p.get('trasa') or []) >= 2]
     if out.get('plaze') and ctx.get('build_dir'):      # jen ze stavby mapy (overlay.py), ne v testech bez města
         import geo
-        out['stromy'] = stromy_plazi(out['plaze'], geo.to_local, geo.CHUNKS, geo.chunk_dir, geo.chunk_center, geo.HALF)
+        import shapely
+        args = (geo.to_local, geo.chunk_dir, geo.chunk_center, geo.HALF)
+        # stromy po čtvercích do site/doplnky/lode/stromy_<i>_<j>.json (prohlížeč je stáhne, až je pláž vidět zblízka), v overlay.json
+        # jen otisky souborů a u pláže seznam čtverců `st`; rozmístění lidí (deka ne v kmeni) nesmí záviset na stažení, proto
+        # `kmeny` [x, y] po 0,1 m jen stromů uvnitř pláží a do 2 m od nich zůstávají v datech
+        cil = Path(ctx['site_dir'], 'doplnky', ctx['plugin_id'])
+        cil.mkdir(parents=True, exist_ok=True)
+        out['stromy'] = {}
+        for c in geo.CHUNKS:
+            t = stromy_plazi(out['plaze'], args[0], {c: 'hotovo'}, *args[1:])
+            if t:
+                txt = json.dumps(t, separators=(',', ':'))
+                (cil / f'stromy_{c[0]}_{c[1]}.json').write_text(txt, encoding='utf-8')
+                out['stromy'][f'{c[0]}_{c[1]}'] = hashlib.md5(txt.encode()).hexdigest()[:8]
+        out['kmeny'] = [list(k) for k in sorted({(round(t[0], 1), round(t[1], 1)) for t in stromy_plazi(out['plaze'], *args[:1], geo.CHUNKS, *args[1:], okraj=2.0)})]
+        for P in out['plaze']:
+            if len(P.get('q') or []) >= 3:
+                x0, y0, x1, y1 = shapely.Polygon([geo.to_local(lon, lat) for lat, lon in P['q']]).buffer(33).bounds   # 30 m okraj stromů + rezerva
+                P['st'] = [f'{i}_{j}' for (i, j) in geo.CHUNKS if f'{i}_{j}' in out['stromy']
+                           and geo.chunk_center((i, j))[0] - geo.HALF < x1 and geo.chunk_center((i, j))[0] + geo.HALF > x0
+                           and geo.chunk_center((i, j))[1] - geo.HALF < y1 and geo.chunk_center((i, j))[1] + geo.HALF > y0]
     return out

@@ -14,6 +14,11 @@ Minimální klientská šablona doplňku pro systém doplňků a knihoven v Izom
 - `overlay_hook.py`: volitelný build-time hook `build_overlay(ctx)`:
   - `ctx` obsahuje: `plugin_id`, `plugin_config`, `mesto`, `cam`, `project_xy(lat, lon)`, `assets_dir`, `data_file` (`assets/doplnky/<id>.json`), `plugin_dir`, `site_dir`, `build_dir`.
   - Vrací `dict` (uloží se do `site/overlay.json` pod `doplnky.<id>.data`) nebo `False`/`None` (doplněk se přeskočí a jeho assety ani knihovny se na web nekopírují).
+  - `overlay.json` stahuje každý návštěvník hned při otevření mapy, proto do vráceného `dict` dej jen to nutné (polohy, nastavení).
+    Objemná data (stromy kvůli zakrytí, geometrie tras, body po celé mapě) zapiš po čtvercích do
+    `ctx['site_dir']/doplnky/<id>/<co>_<i>_<j>.json` a do `dict` dej jen seznam čtverců s otiskem obsahu (kvůli cache prohlížeče).
+    Prohlížeč soubor stáhne jednou, až je místo vidět zblízka (`` fetch(`doplnky/${ID}/stromy_${k}.json?${otisk}`) ``).
+    Vzor: `doplnky/pole` (`overlay_hook.py` a `pole.js`, funkce `stromy`), totéž `kempy`. Kontrola: `navody/review.md`, bod 10.
 - `vzor.js` + `vzor.css`: klientská část registrovaná přes `window.Izomapa.registerPlugin(id, { onInit(api), onDestroy() })`.
 
 ## Sdílené knihovny (`knihovny/<lib>/`)

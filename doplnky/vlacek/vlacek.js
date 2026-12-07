@@ -25,7 +25,7 @@
       const C = { loco: rgbOf(B.lokomotiva, [232, 115, 30]), cab: rgbOf(B.kabina, [43, 43, 47]), wag: rgbOf(B.vagony, [232, 115, 30]),
                   roof: rgbOf(B.strecha, [241, 237, 226]), frame: rgbOf(B.ramy, [43, 43, 47]) };
       // okruh ve světových souřadnicích a kumulativní délky (měřítko na délku z hooku, ať časy sedí)
-      const P = D.trasa.map((q) => api.latLonToWorld(q[0], q[1]));
+      const P = D.trasa;                                    // [x, y] ve světových m (hook je dává rovnou)
       const cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
       const L = cum[cum.length - 1], k = L / (D.L || L);
       const at = (s) => {                                   // bod na okruhu ve vzdálenosti s (m, libovolné, bere se modulo délka)

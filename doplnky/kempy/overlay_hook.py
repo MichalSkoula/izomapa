@@ -94,6 +94,7 @@ def build_overlay(ctx: dict[str, Any]) -> dict[str, Any] | bool:
     from shapely.geometry import LineString, Point, Polygon
     W = lambda la, lo: tuple(float(v) for v in geo.to_local(lo, la))   # geo.to_local bere lon, lat
     budovy, stromy, voda, cesty = [], [], [], []
+    cstrom = []                                       # čtverec každého stromu (paralelně se `stromy`)
     if ctx.get('build_dir'):                          # jen ze stavby mapy (overlay.py), ne v testech bez města
         for c in geo.CHUNKS:
             sf = Path(geo.chunk_dir(c), 'scene.json')
@@ -113,6 +114,7 @@ def build_overlay(ctx: dict[str, Any]) -> dict[str, Any] | bool:
             for t in sc['trees']:
                 if (len(t) > 5 and t[5] == 2) or abs(t[0]) > geo.HALF or abs(t[1]) > geo.HALF:   # jako v overlay.py
                     continue
+                cstrom.append(f'{c[0]}_{c[1]}')
                 stromy.append([round(t[0] + ox, 2), round(t[1] + oy, 2), round(t[2], 1), t[3], 3 if bor and t[4] == 1 else t[4], t[5] if len(t) > 5 else 0, *t[6:7]])   # stejný tvar jako stromy z overlay.py (stejná kresba)
     pitche = [W(*q) for q in raw.get('mista') or []]
     out, plochy = [], []
@@ -134,14 +136,28 @@ def build_overlay(ctx: dict[str, Any]) -> dict[str, Any] | bool:
             e['web'] = k['web']
         out.append(e)
         plochy.append(P)
+        Pb = P.buffer(15)
+        e['st'] = sorted({cstrom[i] for i, t in enumerate(stromy) if Pb.contains(Point(t[0], t[1]))})   # čtverce se stromy kempu a okolí
     if not out:
         return False
+    ohen = [[round(v, 1) for v in W(*q)] for q in raw.get('ohniste') or []]
     oblast = shapely.union_all([P.buffer(15) for P in plochy])
     shapely.prepare(oblast)
-    ohen = [[round(v, 1) for v in W(*q)] for q in raw.get('ohniste') or []]
-    return {'kempy': out, 'ohniste': [p for p in ohen if oblast.contains(Point(p))],
-            'stromy': [t for t in stromy if oblast.contains(Point(t[0], t[1]))]}   # koruny v kempu a kolem: za nimi se stany schovají
-
+    # koruny v kempu a kolem (za nimi se stany schovají) po čtvercích do site/doplnky/kempy/stromy_<i>_<j>.json: prohlížeč je stáhne,
+    # až je kemp vidět zblízka; v overlay.json jen otisk souboru (verze v adrese) a u kempu seznam čtverců `st`
+    po_ctvercich: dict[str, list] = {}
+    for t, c in zip(stromy, cstrom):
+        if oblast.contains(Point(t[0], t[1])):
+            po_ctvercich.setdefault(c, []).append(t)
+    otisky = {}
+    if po_ctvercich:
+        cil = Path(ctx['site_dir'], 'doplnky', ctx['plugin_id'])
+        cil.mkdir(parents=True, exist_ok=True)
+        for c, t in po_ctvercich.items():
+            txt = json.dumps(t, separators=(',', ':'))
+            (cil / f'stromy_{c}.json').write_text(txt, encoding='utf-8')
+            otisky[c] = hashlib.md5(txt.encode()).hexdigest()[:8]
+    return {'kempy': out, 'ohniste': [p for p in ohen if oblast.contains(Point(p))], 'stromy': otisky}
 
 if __name__ == '__main__':                            # samokontrola bez města: python doplnky/kempy/overlay_hook.py
     from shapely.geometry import box

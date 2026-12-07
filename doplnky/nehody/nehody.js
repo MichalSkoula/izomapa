@@ -80,7 +80,9 @@
       const D = api.getPluginData(ID);
       if (!D || !(D.mista || []).length) return;
       const toImg = api.toImg, gz = api.gz, M = D.mista, OCC = new Map();
-      api.addTrees?.(D.stromy);                               // stromy u scén (data čtverců mají jen stromy u cest)
+      // stromy u scén (data čtverců mají jen stromy u cest) jsou v souborech po čtvercích a stahují se, až je místo vidět zblízka
+      const maStromy = new Set();
+      const stromy = (i) => { for (const k of (D.st || [])[i] || []) if (!maStromy.has(k)) { maStromy.add(k); fetch(`doplnky/${ID}/stromy_${k}.json?${D.stromy[k]}`).then((r) => (r.ok ? r.json() : [])).then(api.addTrees).catch(() => {}); } };
       let cist = 0, drawn = [];
       const skryty = (x, y, z, h) => {                       // zakrytí domem nebo stromem po metrech, mezipaměť (jako sport)
         const key = Math.round(x) + ',' + Math.round(y) + ',' + h; let v = OCC.get(key);
@@ -129,6 +131,7 @@
         for (const i of vyber(M, slot, D.najednou ?? 1, D.sance ?? 0.35, FORCE)) {
           const m = M[i], z0 = gz(m[0], m[1]), c = toImg(m[0], m[1], z0);
           if (!view.vis(c[0], c[1], 20 / 0.2 * sx + 60)) continue;
+          stromy(i);
           const S = scena(m, slot);
           drawn.push([ox + c[0] * sx, oy + c[1] * sx, Math.max(24, 12 / 0.2 * sx), i]);
           for (const [kind, u, v, da, col] of S.vz) {

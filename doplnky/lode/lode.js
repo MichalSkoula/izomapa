@@ -86,7 +86,9 @@
       if (!D || !D.voda) return;
       const W = (q) => api.latLonToWorld(q[0], q[1]);
       const toImg = api.toImg, gz = api.gz;
-      api.addTrees?.(D.stromy);                            // stromy na plážích (data čtverců mají jen stromy u cest): schovají lidi za korunou
+      // stromy na plážích (data čtverců mají jen stromy u cest) schovají lidi za korunou; jsou v souborech po čtvercích a stahují se, až je pláž vidět zblízka
+      const maStromy = new Set();
+      const stromy = (P) => { for (const k of P.st || []) if (!maStromy.has(k)) { maStromy.add(k); fetch(`doplnky/${ID}/stromy_${k}.json?${D.stromy[k]}`).then((r) => (r.ok ? r.json() : [])).then(api.addTrees).catch(() => {}); } };
       // plocha z prstenců: sudo-liché pravidlo, takže ostrovy (další prstence uvnitř) jsou díry
       const area = (rings) => {
         const E = []; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -153,8 +155,10 @@
         if (!stops.length) { plan.push([0, 0, L, 0]); T = L / V; }
         stops.forEach((s, k) => { plan.push([T, s, s, 1]); T += DW; const s1 = k + 1 < stops.length ? stops[k + 1] : stops[0] + L; plan.push([T, s, s1, 0]); T += (s1 - s) / V; });
         const at = (s) => { s = ((s % L) + L) % L; let k = 1; while (k < len.length - 1 && len[k] < s) k++; const a = pts[k - 1], b = pts[k], f = (s - len[k - 1]) / ((len[k] - len[k - 1]) || 1); return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, b[0] - a[0], b[1] - a[1]]; };
-        return { kind: S.typ === 'velky' ? 'pv' : 'pm', c: S.typ === 'velky' ? [36, 70, 140] : [40, 110, 170], plan, T, at, V, off: (S.posun ?? 0) * T, q: rnd(i + 200) * 0.6, len: S.typ === 'velky' ? 30 : 16 };
+        return { kind: S.typ === 'velky' ? 'pv' : 'pm', c: S.typ === 'velky' ? [36, 70, 140] : [40, 110, 170], plan, T, at, V, off: (S.posun ?? 0) * T, q: rnd(i + 200) * 0.6, len: S.typ === 'velky' ? 30 : 16, i };
       });
+      const live = [];                                     // jedoucí parníky v tomto snímku {i, x, y, h, len} pro jiné doplňky (racci za lodí v doplňku ptaci)
+      api.registerLib('lode', { parniky: live });
       const shipPose = (S, now) => {
         const tau = ((now / 1000 + S.off) % S.T + S.T) % S.T;
         let k = S.plan.length - 1; while (k > 0 && S.plan[k][0] > tau) k--;
@@ -206,10 +210,11 @@
       // a postavy, chůze k vodě podle hodin: všichni návštěvníci vidí totéž
       // zakrytí stromem nebo domem se u postav neptá každý snímek: stojící stačí jednou za 2 s, jdoucí za 0,3 s (rozložené podle q)
       const skryte = (o, x, y, z, now, ms) => { if (!(now < o.hT)) { o.hid = api.occluded(x, y, z); o.hT = now + ms * (0.75 + 0.5 * o.q); } return o.hid; };
-      const kmen = (x, y) => (D.stromy || []).some((t) => Math.hypot(t[0] - x, t[1] - y) < 1.2);   // deka pod korunou ano, postava v kmeni ne
-      const TOWEL = ['#e8402a', '#2f6fd1', '#f2c230', '#f2f0ea', '#2aa36b', '#e0629a', '#7a3fa8'], beach = [];
+      const kmen = (x, y) => (D.kmeny || []).some((t) => Math.hypot(t[0] - x, t[1] - y) < 1.2);   // deka pod korunou ano, postava v kmeni ne (kmeny jsou v datech, nezávisí na stažení stromů)
+      const TOWEL = ['#e8402a', '#2f6fd1', '#f2c230', '#f2f0ea', '#2aa36b', '#e0629a', '#7a3fa8'], beach = [], plazeO = [];
       (D.plaze || []).forEach((P, bi) => {
         const A = area([P.q]), [x0, y0, x1, y1] = A.box, N = P.lezaci ?? 0;
+        plazeO.push([P, [(x0 + x1) / 2, (y0 + y1) / 2], Math.hypot(x1 - x0, y1 - y0) * 2.5 + 100]);   // střed a dosah v px obrazu (0,2 m/px)
         for (let k = 0, t = 0; k < N && t < N * 80; t++) {
           const z = 3000 + bi * 7001 + t * 3, x = x0 + rnd(z) * (x1 - x0), y = y0 + rnd(z + 1) * (y1 - y0);
           if (!A.inside(x, y) || A.dist(x, y) < 1.5 || voda.inside(x, y) || kmen(x, y)) continue;
@@ -291,6 +296,7 @@
 
       unsub = api.onFrame((ctx, view, t) => {
         const dt = Math.min(0.1, view.dt || 0), { sx, ox, oy } = view;
+        live.length = 0;
         if (view.season === 'winter') { drawIce(ctx, view, dt); return; }   // v zimě je jezero zamrzlé: žádné lodě ani koupání
         const day = view.night > 0.45 ? 0 : 1, share = (SEASON[view.season] ?? 0) * (WEATHER[view.weather] ?? 1) * day;
         if (share <= 0) return;
@@ -298,7 +304,11 @@
         if (layerOn('l-traffic')) {
           const list = [];
           for (const b of boats) if (b.q < smallShare) { stepBoat(b, dt); list.push(b); }
-          for (const S of ships) if (S.q < share) list.push({ ...shipPose(S, Date.now()), kind: S.kind, c: S.c, len: S.len });
+          for (const S of ships) if (S.q < share) {
+            const p = shipPose(S, Date.now());
+            if (p.moving) live.push({ i: S.i, x: p.x, y: p.y, h: p.h, len: S.len });
+            list.push({ ...p, kind: S.kind, c: S.c, len: S.len });
+          }
           const windF = view.wind && view.wind.strength > 1.5 ? 0.4 : 1;   // od ~4,5 m/s na kajaku jezdí málokdo
           for (const K of kayaks) if (K.q < smallShare * windF) list.push(kayakPose(K, Date.now()));
           if (sx > 0.12) {
@@ -334,6 +344,7 @@
         if (view.season !== 'summer' || view.weather !== 'clear' || view.night > 0.3 || (!swimmers.length && !beach.length) || !layerOn('l-people')) return;
         const hpx = Math.abs(toImg(0, 0, 1)[1] - toImg(0, 0, 0)[1]), u = hpx * 0.1 * sx;   // bod 10 cm jako u chodců
         if (u < 0.3) return;
+        for (const [P, c, r] of plazeO) { const ip = toImg(c[0], c[1], gz(c[0], c[1])); if (view.vis(ip[0], ip[1], r)) stromy(P); }
         const tt = view.now / 1000, list = [];
         for (const s of swimmers) {
           if (s.q > (view.eco ? 0.5 : 1) * (1 - 0.8 * view.night)) continue;

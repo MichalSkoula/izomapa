@@ -15,6 +15,8 @@
 - [ ] `./tests/run.sh` a `ruff check .` prošly
 - [ ] změna `prep.py`: `scene.json` postaveného čtverce před a po (`cmp`), případně proč se mění
 - [ ] změna `render.html`: znamená nový render celé mapy u všech uživatelů
+- [ ] doplněk: funguje z dat mapy (`{}` stačí), velikost `site/overlay.json` před a po: … kB → … kB
+- [ ] nová data: rok použitých dat, hlavní zdroj DMP OK / DMR 5G / ortofoto, laser DMP 1G jen záloha
 
 ## Výkon prohlížeče
 

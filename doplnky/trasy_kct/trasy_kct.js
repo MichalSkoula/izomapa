@@ -16,12 +16,25 @@
   Izomapa.registerPlugin(ID, {
     onInit(api) {
       const D = api.getPluginData(ID);
-      if (!D || !(D.useky || []).length) return;
+      if (!D || !Object.keys(D.useky || {}).length) return;
       const toImg = api.toImg, gz = api.gz;
-      const segs = D.useky.map((u) => {
-        const xs = u.p.map((p) => p[0]), ys = u.p.map((p) => p[1]);
-        return { t: D.trasy[u.t], p: u.p, les: !!u.les, q: null, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
-      }).filter((s) => s.t && BARVY[s.t.barva]);
+      // úseky jsou v souborech po čtvercích (hook je dává do čtverce podle středu obálky) a stahují se, až jsou vidět zblízka
+      const segs = [], maCtverec = new Set();
+      const pridej = (list) => {
+        for (const u of list) {
+          const xs = u.p.map((p) => p[0]), ys = u.p.map((p) => p[1]), t = D.trasy[u.t];
+          if (t && BARVY[t.barva]) segs.push({ t, p: u.p, les: !!u.les, q: null, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });
+        }
+      };
+      const stahni = (vb) => {                               // čtverce, jejichž úseky mohou sahat do výřezu vb (střed úseku je ve čtverci, úsek přesahuje nejvýš o presah)
+        const lo = (v) => Math.floor((v - D.presah + D.pul) / (2 * D.pul)), hi = (v) => Math.floor((v + D.presah + D.pul) / (2 * D.pul));
+        for (let i = lo(vb[0]); i <= hi(vb[2]); i++) for (let j = lo(vb[1]); j <= hi(vb[3]); j++) {
+          const k = `${i}_${j}`;
+          if (!D.useky[k] || maCtverec.has(k)) continue;
+          maCtverec.add(k);
+          fetch(`doplnky/${ID}/useky_${k}.json?${D.useky[k]}`).then((r) => (r.ok ? r.json() : [])).then((l) => { pridej(l); V = null; T.t = -1e9; }).catch(() => maCtverec.delete(k));
+        }
+      };
       const dense = (p) => {                                 // body po 5 m s výškou terénu, ať čára kopíruje svah i na dlouhém rovném kusu
         const out = [];
         for (let k = 0; k + 1 < p.length; k++) {
@@ -71,6 +84,7 @@
         // výřez obrazovky v metrech (+40 m na terén): úseky mimo se nepromítají a drawGround dostane jen výřez, ne celé kilometrové úseky
         const cor = [[0, 0], [cw, 0], [0, ch], [cw, ch]].map(([X, Y]) => api.imgToWorld((X - ox) / sx, (Y - oy) / sx));
         const vb = [Math.min(...cor.map((p) => p[0])) - 40, Math.min(...cor.map((p) => p[1])) - 40, Math.max(...cor.map((p) => p[0])) + 40, Math.max(...cor.map((p) => p[1])) + 40];
+        stahni(vb);
         const bb = [1e9, 1e9, -1e9, -1e9];
         for (const s of segs) {
           if (s.bb[2] < vb[0] || s.bb[0] > vb[2] || s.bb[3] < vb[1] || s.bb[1] > vb[3]) continue;
