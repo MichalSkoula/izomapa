@@ -347,7 +347,9 @@
   }
   $('realTime').addEventListener('change', (e) => { saveRT(e.target.checked); tickReal(); });
   // výchozí stav: léto, den, skutečný čas vypnutý (zapne si ho každý sám, volba se pak pamatuje)
-  try { if (localStorage.getItem('izo-realtime') === '1' && !hashTokens.includes('noc') && !hashTokens.includes('soumrak')) { $('realTime').checked = true; } } catch {}
+  // s "skutecny_cas" v mesto.json je skutečný čas zapnutý, dokud si ho návštěvník sám nevypne
+  { let rt = null; try { rt = localStorage.getItem('izo-realtime'); } catch {}
+    if ((rt === '1' || ({{SKUTECNY_CAS}} && rt !== '0')) && !hashTokens.includes('noc') && !hashTokens.includes('soumrak')) $('realTime').checked = true; }
   setInterval(tickReal, 60000);
   $('mTime').addEventListener('click', () => { state.night = state.night < 0.25 ? 0.42 : state.night < 0.7 ? 1 : 0; $('realTime').checked = false; saveRT(false); $('night').value = Math.round(state.night * 100); applyTime(); });
 

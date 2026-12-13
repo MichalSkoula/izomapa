@@ -110,6 +110,7 @@ def postav_stranku(M, html_out='site/index.html', og_cesta='og.jpg', je_obec=Fal
         'STATISTIKA': 'true' if M.get('statistika') else 'false',
         'VITR': 'true' if M.get('vitr') else 'false',
         'POCASI': 'true' if M.get('pocasi') else 'false',
+        'SKUTECNY_CAS': 'true' if M.get('skutecny_cas') else 'false',   # výchozí období podle data a denní doba podle slunce
         'LETADLA': 'true' if M.get('letadla', False) else 'false',
         'PLUHY': 'true' if M.get('pluhy', False) else 'false',
         'NASTUPISTE': 'true' if M.get('nastupiste', False) else 'false',

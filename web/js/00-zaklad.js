@@ -35,6 +35,8 @@
   const hashTokens = (location.hash || '').slice(1).split('@')[0].split('-');
   const SEASON_TOKEN = { jaro: 'spring', leto: 'summer', podzim: 'autumn', zima: 'winter' };
   for (const t of hashTokens) { if (SEASON_TOKEN[t]) state.season = SEASON_TOKEN[t]; if (t === 'noc') state.night = 1; if (t === 'soumrak') state.night = 0.42; if (t === 'vse') state.wip = true; }
+  // "skutecny_cas" v mesto.json: bez období v odkazu začíná mapa v období podle pražského data (pro 12–2 zima, 3–5 jaro, 6–8 léto, 9–11 podzim)
+  if ({{SKUTECNY_CAS}} && !hashTokens.some((t) => SEASON_TOKEN[t])) state.season = ['winter', 'spring', 'summer', 'autumn'][Math.floor((+new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', month: 'numeric' }).format(new Date()) % 12) / 3)];
   if (state.season === 'winter') state.weather = 'snow';
   const WIP = Object.values(TILES.chunks || {}).some((c) => c.status !== 'hotovo');
 
